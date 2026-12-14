@@ -3,7 +3,9 @@
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Faculty Portal | SRIT</title>
+    <link rel="icon" href="{{ url_for('static', filename='srit_logo.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 
@@ -17,7 +19,7 @@
                 <p>Welcome, {{ session['name'] }}</p>
             </div>
         </div>
-        <a href="/" class="logout-btn">Logout</a>
+        <a href="/logout" class="logout-btn">Logout</a>
     </header>
 
     <div class="container" style="max-width:800px;">
@@ -36,7 +38,7 @@
                     <div class="row">
                         <div>
                             <label>Mobile Number</label>
-                            <input type="number" id="v_mobile" placeholder="Search by mobile..." onblur="checkVisitor()"
+                            <input type="tel" inputmode="numeric" id="v_mobile" placeholder="Search by mobile..." onblur="checkVisitor()"
                                 required>
                         </div>
                         <div>
@@ -99,7 +101,7 @@
     <script>
         // --- AUTO FETCH FUNCTION ---
         async function checkVisitor() {
-            const mobile = document.getElementById('v_mobile').value;
+            const mobile = document.getElementById('v_mobile').value.trim();
             const msg = document.getElementById('status-msg');
 
             // Clear if empty
@@ -113,7 +115,8 @@
 
             try {
                 // Calls the existing API to find visitor
-                const res = await fetch(`/api/check_visitor?mobile=${mobile}`);
+                const res = await fetch(`/api/check_visitor?mobile=${encodeURIComponent(mobile)}`);
+                if (!res.ok) throw new Error('Request failed');
                 const data = await res.json();
 
                 if (data.found) {
@@ -144,8 +147,8 @@
             const msg = document.getElementById('msg');
 
             // Basic Validation
-            const name = document.getElementById('v_name').value;
-            const mobile = document.getElementById('v_mobile').value;
+            const name = document.getElementById('v_name').value.trim();
+            const mobile = document.getElementById('v_mobile').value.trim();
 
             if (!name || !mobile || mobile.length !== 10) {
                 alert("Please provide valid Name and 10-digit Mobile Number");
@@ -158,8 +161,8 @@
             const data = {
                 name: name,
                 mobile: mobile,
-                company: document.getElementById('v_company').value,
-                vehicle: document.getElementById('v_vehicle').value,
+                company: document.getElementById('v_company').value.trim(),
+                vehicle: document.getElementById('v_vehicle').value.trim(),
                 purpose: document.getElementById('v_purpose').value,
                 // Host details are taken from session in backend for security,
                 // but we send them for completeness if logic changes later.
@@ -174,7 +177,7 @@
                 });
                 const result = await res.json();
 
-                if (result.status === 'success') {
+                if (res.ok && result.status === 'success') {
                     msg.innerText = "✅ Appointment Scheduled Successfully!";
                     msg.style.color = "var(--success)";
                     document.getElementById('bookingForm').reset();
@@ -187,7 +190,11 @@
                         msg.innerText = "";
                     }, 3000);
                 } else {
-                    msg.innerText = "❌ Error: " + result.message;
+                    if (res.status === 401 || res.status === 403) {
+                        window.location.href = '/';
+                        return;
+                    }
+                    msg.innerText = "❌ Error: " + (result.message || "Could not schedule appointment.");
                     msg.style.color = "var(--danger)";
                     btn.innerText = "✅ Confirm Appointment";
                     btn.disabled = false;
@@ -195,6 +202,7 @@
             } catch (e) {
                 msg.innerText = "⚠️ Network Error";
                 msg.style.color = "red";
+                btn.innerText = "✅ Confirm Appointment";
                 btn.disabled = false;
             }
         }

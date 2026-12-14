@@ -3,7 +3,9 @@
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SRIT Security Dashboard</title>
+    <link rel="icon" href="{{ url_for('static', filename='srit_logo.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <style>
         /* --- PRINT STYLES FOR TICKET --- */
@@ -33,15 +35,15 @@
         </div>
         <div style="text-align:right;">
             <span style="display:block; font-size:0.9rem;">👤 {{ session['name'] }}</span>
-            <a href="/" style="font-size:0.8rem; color:#ffcc00;">Logout</a>
+            <a href="/logout" style="font-size:0.8rem; color:#ffcc00;">Logout</a>
         </div>
     </header>
 
     <div class="container">
         <div class="tabs">
-            <button class="tab-btn active" onclick="showTab('bookings')">📅 Bookings</button>
-            <button class="tab-btn" onclick="showTab('entry')">📷 Entry</button>
-            <button class="tab-btn" onclick="showTab('exit')">🚪 Exit</button>
+            <button class="tab-btn active" data-tab="bookings" onclick="showTab('bookings')">📅 Bookings</button>
+            <button class="tab-btn" data-tab="entry" onclick="showTab('entry')">Entry</button>
+            <button class="tab-btn" data-tab="exit" onclick="showTab('exit')">🚪 Exit</button>
         </div>
 
         <div id="bookings" class="tab-content active">
@@ -70,16 +72,18 @@
             <div class="split-layout">
                 <div class="card" style="padding:0; overflow:hidden; border:none; background:transparent;">
                     <div class="camera-section">
-                        <video id="video" autoplay></video>
-                        <button id="snap-btn" onclick="takeSnapshot()">📸 Capture</button>
+                        <video id="video" autoplay muted playsinline></video>
+                        <button id="snap-btn" type="button" onclick="takeSnapshot()" disabled>Capture photo</button>
                     </div>
-                    <img id="photo-preview" src="" alt="Preview">
+                    <p id="camera-status" role="status" aria-live="polite">Photo is optional. Open Entry to start the camera.</p>
+                    <button id="start-camera-btn" class="action-btn" type="button" onclick="startCamera()"
+                        style="margin-top:0.5rem;">Start / Retry Camera</button>
+                    <img id="photo-preview" src="" alt="Visitor photo preview">
                 </div>
-
                 <div class="card">
                     <h2 style="margin-top:0; color:var(--primary);">New Entry</h2>
                     <div style="margin-bottom:1rem;">
-                        <input type="number" id="mobile" placeholder="Visitor Mobile (10 digits)"
+                        <input type="tel" inputmode="numeric" id="mobile" placeholder="Visitor Mobile (10 digits)"
                             onblur="checkVisitor()">
                         <div id="status-msg"></div>
                     </div>
@@ -123,6 +127,7 @@
                             <th>Company</th>
                             <th>To Meet</th>
                             <th>Entry Time</th>
+                            <th>Photo</th>
                             <th>Action</th>
                         </tr>
                     </thead>
@@ -239,12 +244,139 @@
 
     <script>
         // --- LOGIC ---
+        let capturedImage = null;
+        let cameraStream = null;
+        let cameraStartPromise = null;
+        let cameraRequested = false;
+
+        function setCameraStatus(message, isError = false) {
+            const status = document.getElementById('camera-status');
+            status.textContent = message;
+            status.style.color = isError ? '#b91c1c' : '';
+        }
+
+        async function startCamera() {
+            cameraRequested = true;
+            if (cameraStream) return;
+            if (cameraStartPromise) return cameraStartPromise;
+
+            const video = document.getElementById('video');
+            const captureButton = document.getElementById('snap-btn');
+            captureButton.disabled = true;
+            if (!window.isSecureContext || !navigator.mediaDevices ||
+                typeof navigator.mediaDevices.getUserMedia !== 'function') {
+                setCameraStatus(
+                    'Camera access needs HTTPS. For local testing, open http://localhost:8080.',
+                    true
+                );
+                return;
+            }
+
+            setCameraStatus('Requesting camera access...');
+            cameraStartPromise = (async () => {
+                let stream = null;
+                try {
+                    try {
+                        stream = await navigator.mediaDevices.getUserMedia({
+                            video: { facingMode: { ideal: 'environment' } },
+                            audio: false
+                        });
+                    } catch (error) {
+                        if (error.name !== 'OverconstrainedError' &&
+                            error.name !== 'ConstraintNotSatisfiedError') {
+                            throw error;
+                        }
+                        stream = await navigator.mediaDevices.getUserMedia({
+                            video: true,
+                            audio: false
+                        });
+                    }
+
+                    if (!cameraRequested) {
+                        stream.getTracks().forEach(track => track.stop());
+                        return;
+                    }
+
+                    cameraStream = stream;
+                    video.srcObject = stream;
+                    await video.play();
+                    captureButton.disabled = false;
+                    setCameraStatus('Camera ready. Capture a photo before saving the entry.');
+                    const track = stream.getVideoTracks()[0];
+                    if (track) {
+                        track.addEventListener('ended', () => {
+                            if (cameraStream !== stream) return;
+                            cameraStream = null;
+                            cameraRequested = false;
+                            video.srcObject = null;
+                            captureButton.disabled = true;
+                            setCameraStatus('Camera stopped. Select Start / Retry Camera to reconnect.', true);
+                        });
+                    }
+                } catch (error) {
+                    if (stream) stream.getTracks().forEach(track => track.stop());
+                    cameraStream = null;
+                    if (cameraRequested) {
+                        const messages = {
+                            NotAllowedError: 'Camera permission is blocked. Allow camera access in browser settings, then retry.',
+                            NotFoundError: 'No camera was found. Connect or enable a camera, then retry.',
+                            NotReadableError: 'The camera is busy in another app. Close that app, then retry.'
+                        };
+                        setCameraStatus(
+                            messages[error.name] ||
+                                'Could not start the camera. Check browser permission and camera availability, then retry.',
+                            true
+                        );
+                    }
+                } finally {
+                    cameraStartPromise = null;
+                }
+            })();
+            return cameraStartPromise;
+        }
+
+        function stopCamera() {
+            cameraRequested = false;
+            const stream = cameraStream;
+            cameraStream = null;
+            if (stream) stream.getTracks().forEach(track => track.stop());
+            const video = document.getElementById('video');
+            if (video) video.srcObject = null;
+            const captureButton = document.getElementById('snap-btn');
+            if (captureButton) captureButton.disabled = true;
+        }
+
+        function takeSnapshot() {
+            const video = document.getElementById('video');
+            if (!video.videoWidth || !video.videoHeight) {
+                setCameraStatus('Camera is not ready yet. Wait for the preview or retry the camera.', true);
+                return;
+            }
+            const canvas = document.createElement('canvas');
+            const scale = Math.min(1, 960 / video.videoWidth);
+            canvas.width = Math.round(video.videoWidth * scale);
+            canvas.height = Math.round(video.videoHeight * scale);
+            const context = canvas.getContext('2d');
+            if (!context) {
+                setCameraStatus('Could not capture a photo in this browser.', true);
+                return;
+            }
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            capturedImage = canvas.toDataURL('image/jpeg', 0.82);
+            document.getElementById('photo-preview').src = capturedImage;
+            setCameraStatus('Photo captured. Review it below before saving.');
+        }
+
         function showTab(id) {
+            if (id !== 'entry') stopCamera();
             document.querySelectorAll('.tab-content').forEach(d => d.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById(id).classList.add('active');
+            const activeBtn = document.querySelector(`.tab-btn[data-tab="${id}"]`);
+            if (activeBtn) activeBtn.classList.add('active');
             if (id === 'bookings') loadBookings();
             if (id === 'exit') loadActiveVisitors();
+            if (id === 'entry') startCamera();
         }
 
         async function loadBookings() {
@@ -253,22 +385,45 @@
             try {
                 const res = await fetch('/api/get_today_bookings');
                 const data = await res.json();
+                if (!res.ok || !Array.isArray(data)) {
+                    if (res.status === 401 || res.status === 403) {
+                        window.location.href = '/';
+                        return;
+                    }
+                    throw new Error(data.message || 'Error loading bookings');
+                }
                 tbody.innerHTML = "";
                 if (data.length === 0) {
                     tbody.innerHTML = "<tr><td colspan='5' style='text-align:center'>No pending bookings today.</td></tr>";
                     return;
                 }
                 data.forEach(b => {
-                    tbody.innerHTML += `
-                        <tr>
-                            <td><strong>${b.visitor}</strong></td>
-                            <td>${b.mobile}</td>
-                            <td>${b.booked_by}</td>
-                            <td><span style="background:#e2e8f0; padding:2px 6px; border-radius:4px; font-size:0.8rem;">${b.dept}</span></td>
-                            <td><button class="btn-sm action-btn" style="margin:0; width:auto; padding:5px 10px;" onclick="processBooking('${b.mobile}')">Process</button></td>
-                        </tr>`;
+                    const row = document.createElement('tr');
+                    [b.visitor, b.mobile, b.booked_by, b.dept].forEach(value => {
+                        const cell = document.createElement('td');
+                        cell.textContent = value || '';
+                        row.appendChild(cell);
+                    });
+                    const actionCell = document.createElement('td');
+                    const button = document.createElement('button');
+                    button.className = 'btn-sm action-btn';
+                    button.style.cssText = 'margin:0; width:auto; padding:5px 10px;';
+                    button.textContent = 'Process';
+                    button.addEventListener('click', () => processBooking(b.mobile));
+                    actionCell.appendChild(button);
+                    row.appendChild(actionCell);
+                    tbody.appendChild(row);
                 });
-            } catch (e) { tbody.innerHTML = "<tr><td colspan='5'>Error loading bookings</td></tr>"; }
+            } catch (e) {
+                tbody.innerHTML = "";
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 5;
+                cell.style.textAlign = 'center';
+                cell.textContent = e.message || 'Error loading bookings';
+                row.appendChild(cell);
+                tbody.appendChild(row);
+            }
         }
 
         function processBooking(mobile) {
@@ -277,80 +432,96 @@
             checkVisitor();
         }
 
-        const video = document.getElementById('video');
-        const canvas = document.createElement('canvas');
-        let capturedImage = null;
-        navigator.mediaDevices.getUserMedia({ video: true }).then(s => { video.srcObject = s; });
-
-        function takeSnapshot() {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            canvas.getContext('2d').drawImage(video, 0, 0);
-            capturedImage = canvas.toDataURL('image/jpeg');
-            const preview = document.getElementById('photo-preview');
-            preview.src = capturedImage;
-            preview.style.display = 'block';
-        }
-
         async function checkVisitor() {
-            const mobile = document.getElementById('mobile').value;
+            const mobile = document.getElementById('mobile').value.trim();
             const msg = document.getElementById('status-msg');
             msg.innerHTML = "";
             if (mobile.length !== 10) return;
 
-            const res = await fetch(`/api/check_visitor?mobile=${mobile}`);
-            const data = await res.json();
+            try {
+                const res = await fetch(`/api/check_visitor?mobile=${encodeURIComponent(mobile)}`);
+                if (!res.ok) return;
+                const data = await res.json();
 
-            if (data.found) {
-                document.getElementById('name').value = data.name || "";
-                document.getElementById('company').value = data.company || "";
-                document.getElementById('laptop').value = data.laptop || "";
-                document.getElementById('vehicle').value = data.vehicle || ""; // Auto-fill Vehicle
-                document.getElementById('to_meet').value = data.to_meet || "";
-                document.getElementById('department').value = data.department || "";
-                if (data.is_booking) msg.innerHTML = "✅ Pre-Booked";
-                else msg.innerHTML = "ℹ️ Returning Visitor";
+                if (data.found) {
+                    document.getElementById('name').value = data.name || "";
+                    document.getElementById('company').value = data.company || "";
+                    document.getElementById('laptop').value = data.laptop || "";
+                    document.getElementById('vehicle').value = data.vehicle || ""; // Auto-fill Vehicle
+                    document.getElementById('to_meet').value = data.to_meet || "";
+                    document.getElementById('department').value = data.department || "";
+                    if (data.is_booking) msg.innerHTML = "✅ Pre-Booked";
+                    else msg.innerHTML = "ℹ️ Returning Visitor";
+                }
+            } catch (e) {
+                console.error(e);
             }
         }
 
-        async function generatePassAndPrint() {
-            if (!capturedImage) { alert("Please capture photo!"); return; }
+        function resetEntryForm() {
+            document.getElementById('mobile').value = '';
+            document.getElementById('name').value = '';
+            document.getElementById('designation').value = 'Visitor';
+            document.getElementById('company').value = '';
+            document.getElementById('laptop').value = '';
+            document.getElementById('vehicle').value = '';
+            document.getElementById('to_meet').value = '';
+            document.getElementById('department').value = '';
+            document.getElementById('status-msg').innerHTML = '';
+            capturedImage = null;
+            const preview = document.getElementById('photo-preview');
+            preview.removeAttribute('src');
+            if (cameraStream) {
+                setCameraStatus('Camera ready. Capture a photo before saving the entry.');
+            }
+            const btn = document.getElementById('printBtn');
+            btn.disabled = false;
+            btn.innerText = '🖨️ Print & Save';
+        }
 
+        async function generatePassAndPrint() {
             const btn = document.getElementById('printBtn');
             const statusMsg = document.getElementById('save-status');
 
-            // 1. Collect Data (Added vehicle)
             const payload = {
-                mobile: document.getElementById('mobile').value,
-                name: document.getElementById('name').value,
+                mobile: document.getElementById('mobile').value.trim(),
+                name: document.getElementById('name').value.trim(),
                 designation: document.getElementById('designation').value,
-                company: document.getElementById('company').value,
-                laptop: document.getElementById('laptop').value,
-                vehicle: document.getElementById('vehicle').value,
-                to_meet: document.getElementById('to_meet').value,
-                department: document.getElementById('department').value,
+                company: document.getElementById('company').value.trim(),
+                laptop: document.getElementById('laptop').value.trim(),
+                vehicle: document.getElementById('vehicle').value.trim(),
+                to_meet: document.getElementById('to_meet').value.trim(),
+                department: document.getElementById('department').value.trim(),
                 image: capturedImage
             };
 
-            if (!payload.mobile || !payload.name) { alert("Please enter Name and Mobile"); return; }
+            if (!payload.mobile || !payload.name || !payload.to_meet || !payload.department) {
+                alert("Please enter Mobile, Name, To Meet, and Department.");
+                return;
+            }
 
             btn.disabled = true;
-            btn.innerText = "⏳ Preparing...";
-            statusMsg.innerText = "Getting Pass ID...";
+            btn.innerText = "Saving...";
+            statusMsg.innerText = "Saving visitor entry...";
+            statusMsg.style.color = "gray";
 
             try {
-                // 2. FAST: Get Sequential ID Only
-                const idRes = await fetch('/api/get_next_id');
-                const idData = await idRes.json();
-                const passID = idData.next_id || "---";
+                const response = await fetch('/api/entry', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                if (!response.ok || result.status !== 'success') {
+                    if (response.status === 401 || response.status === 403) {
+                        window.location.href = '/';
+                        return;
+                    }
+                    throw new Error(result.message || 'Could not save visitor entry.');
+                }
 
-                // 3. Update Ticket UI
-                const now = new Date();
-                const dateStr = now.toLocaleDateString('en-GB');
-                const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-
-                document.getElementById('t-pass-id').innerText = passID;
-                document.getElementById('t-date-time').innerText = dateStr + " " + timeStr;
+                document.getElementById('t-pass-id').innerText = result.pass_id;
+                document.getElementById('t-date-time').innerText = result.date + " " + result.in_time;
                 document.getElementById('t-name').innerText = payload.name;
                 document.getElementById('t-designation').innerText = payload.designation;
                 document.getElementById('t-company').innerText = payload.company;
@@ -359,51 +530,37 @@
                 document.getElementById('t-vehicle').innerText = payload.vehicle; // Show on Pass
                 document.getElementById('t-meet').innerText = payload.to_meet;
                 document.getElementById('t-dept').innerText = payload.department;
-                document.getElementById('t-photo').src = capturedImage;
+                const ticketPhoto = document.getElementById('t-photo');
+                if (payload.image) {
+                    ticketPhoto.src = payload.image;
+                    ticketPhoto.style.display = '';
+                } else {
+                    ticketPhoto.removeAttribute('src');
+                    ticketPhoto.style.display = 'none';
+                }
 
-                // 4. START UPLOAD
-                statusMsg.innerText = "🔄 Syncing to Cloud...";
-                statusMsg.style.color = "blue";
+                statusMsg.innerText = result.warning ||
+                    (payload.image
+                        ? "Saved. Opening print dialog..."
+                        : "Visitor saved without a photo. Opening print dialog...");
+                statusMsg.style.color = result.warning ? "#b45309" : "green";
 
-                const uploadPromise = fetch('/api/entry', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-
-                // 5. PRINT
-                setTimeout(() => {
-                    window.print();
-
-                    uploadPromise.then(res => res.json()).then(data => {
-                        if (data.status === 'success') {
-                            statusMsg.innerText = "✅ Saved to Sheets & Drive!";
-                            statusMsg.style.color = "green";
-                            setTimeout(() => window.location.reload(), 1000);
-                        } else {
-                            statusMsg.innerText = "⚠️ Print OK, but Save Failed: " + data.message;
-                            statusMsg.style.color = "red";
-                            btn.disabled = false;
-                        }
-                    }).catch(err => {
-                        statusMsg.innerText = "⚠️ Network Error during save.";
-                    });
-                }, 500);
-
+                let cleanedUp = false;
+                const finishPrint = () => {
+                    if (cleanedUp) return;
+                    cleanedUp = true;
+                    window.removeEventListener('afterprint', finishPrint);
+                    resetEntryForm();
+                };
+                window.addEventListener('afterprint', finishPrint, { once: true });
+                window.print();
+                setTimeout(finishPrint, 1500);
             } catch (err) {
-                console.error(err);
-                alert("Network Error! Could not get Pass ID.");
+                statusMsg.innerText = err.message || "Could not save visitor entry.";
+                statusMsg.style.color = "red";
                 btn.disabled = false;
                 btn.innerText = "🖨️ Print & Save";
             }
-        }
-
-        async function markExit() {
-            const mobile = document.getElementById('exit-mobile').value;
-            const res = await fetch('/api/exit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mobile }) });
-            const data = await res.json();
-            alert(data.message || "Marked OUT");
-            if (data.status === 'success') document.getElementById('exit-mobile').value = "";
         }
 
         let currentCheckoutVisitorId = null;
@@ -411,27 +568,53 @@
 
         async function loadActiveVisitors() {
             const tbody = document.getElementById('active-visitors-body');
-            tbody.innerHTML = "<tr><td colspan='5' style='text-align:center'>Loading...</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='6' style='text-align:center'>Loading...</td></tr>";
             try {
                 const res = await fetch('/api/get_active_visitors');
                 const data = await res.json();
+                if (!res.ok || !Array.isArray(data)) {
+                    if (res.status === 401 || res.status === 403) {
+                        window.location.href = '/';
+                        return;
+                    }
+                    throw new Error(data.message || 'Error loading active visitors');
+                }
                 tbody.innerHTML = "";
                 if (data.length === 0) {
-                    tbody.innerHTML = "<tr><td colspan='5' style='text-align:center'>No active visitors currently inside.</td></tr>";
+                    tbody.innerHTML = "<tr><td colspan='6' style='text-align:center'>No active visitors currently inside.</td></tr>";
                     return;
                 }
                 data.forEach(v => {
-                    tbody.innerHTML += `
-                        <tr>
-                            <td><strong>${v.name}</strong></td>
-                            <td>${v.company}</td>
-                            <td>${v.to_meet} - ${v.department}</td>
-                            <td>${v.entry_time}</td>
-                            <td><button class="btn-sm action-btn" style="margin:0; width:auto; padding:5px 10px; background:#dc2626; border:none;" onclick="openCheckoutModal(${v.id}, '${v.name}', '${v.entry_time}')">✓ Check Out</button></td>
-                        </tr>`;
+                    const row = document.createElement('tr');
+                    [v.name, v.company, `${v.to_meet} - ${v.department}`, v.entry_time].forEach(value => {
+                        const cell = document.createElement('td');
+                        cell.textContent = value || '';
+                        row.appendChild(cell);
+                    });
+                    const photoCell = document.createElement('td');
+                    if (v.photo_url) {
+                        const photoLink = document.createElement('a');
+                        photoLink.href = v.photo_url;
+                        photoLink.target = '_blank';
+                        photoLink.rel = 'noopener';
+                        photoLink.textContent = 'View';
+                        photoCell.appendChild(photoLink);
+                    } else {
+                        photoCell.textContent = '—';
+                    }
+                    row.appendChild(photoCell);
+                    const actionCell = document.createElement('td');
+                    const button = document.createElement('button');
+                    button.className = 'btn-sm action-btn';
+                    button.style.cssText = 'margin:0; width:auto; padding:5px 10px; background:#dc2626; border:none;';
+                    button.textContent = '✓ Check Out';
+                    button.addEventListener('click', () => openCheckoutModal(v.id, v.name, v.entry_time));
+                    actionCell.appendChild(button);
+                    row.appendChild(actionCell);
+                    tbody.appendChild(row);
                 });
             } catch (e) {
-                tbody.innerHTML = "<tr><td colspan='5'>Error loading active visitors</td></tr>";
+                tbody.innerHTML = "<tr><td colspan='6'>Error loading active visitors</td></tr>";
             }
         }
 

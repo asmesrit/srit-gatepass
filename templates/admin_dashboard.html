@@ -3,7 +3,9 @@
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Portal | SRIT</title>
+    <link rel="icon" href="{{ url_for('static', filename='srit_logo.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 
@@ -19,17 +21,17 @@
         </div>
         <div class="header-user">
             <span>{{ session['name'] }}</span>
-            <a href="/" class="logout-btn">Logout</a>
+            <a href="/logout" class="logout-btn">Logout</a>
         </div>
     </header>
 
     <div class="container">
         <div class="tabs">
-            <button class="tab-btn active" onclick="showTab('overview')">📊 Overview</button>
-            <button class="tab-btn" onclick="showTab('active_visitors')">🟢 Active Visitors</button>
-            <button class="tab-btn" onclick="showTab('history')">📜 History</button>
-            <button class="tab-btn" onclick="showTab('appointment')">📅 New Booking</button>
-            <button class="tab-btn" onclick="showTab('database')">📂 Database</button>
+            <button class="tab-btn active" data-tab="overview" onclick="showTab('overview')">📊 Overview</button>
+            <button class="tab-btn" data-tab="active_visitors" onclick="showTab('active_visitors')">🟢 Active Visitors</button>
+            <button class="tab-btn" data-tab="history" onclick="showTab('history')">📜 History</button>
+            <button class="tab-btn" data-tab="appointment" onclick="showTab('appointment')">📅 New Booking</button>
+            <button class="tab-btn" data-tab="database" onclick="showTab('database')">📂 Database</button>
         </div>
 
         <div id="overview" class="tab-content active">
@@ -59,6 +61,7 @@
                                 <th>Visitor</th>
                                 <th>Host</th>
                                 <th>Department</th>
+                                <th>Photo</th>
                                 <th>Status</th>
                             </tr>
                         </thead>
@@ -72,6 +75,7 @@
                                 </td>
                                 <td>{{ row.to_meet }}</td>
                                 <td><span class="badge badge-blue">{{ row.department }}</span></td>
+                                <td>{% if row.photo_url %}<a href="{{ row.photo_url }}" target="_blank" rel="noopener">View</a>{% else %}—{% endif %}</td>
                                 <td>
                                     {% if row.out_time %} <span class="badge badge-red">OUT: {{ row.out_time }}</span>
                                     {% else %} <span class="badge badge-green">INSIDE</span> {% endif %}
@@ -104,11 +108,7 @@
                                 <td>{{ row.name }}<br><span style="font-size:0.85rem; color:var(--text-light);">{{ row.mobile }}
                                         • {{ row.company or '' }}</span></td>
                                 <td>{{ row.to_meet }} ({{ row.department }})</td>
-                                <td>
-                                    {% if row.photo_path %} <a href="{{ row.photo_path }}" target="_blank" class="badge badge-yellow"
-                                        style="text-decoration:none;">View</a>
-                                    {% else %} - {% endif %}
-                                </td>
+                                <td>{% if row.photo_url %}<a href="{{ row.photo_url }}" target="_blank" rel="noopener">View</a>{% else %}—{% endif %}</td>
                             </tr>
                             {% else %}
                             <tr>
@@ -171,7 +171,7 @@
                         <div class="row">
                             <div>
                                 <label>Mobile Number</label>
-                                <input type="number" id="v_mobile" placeholder="Search by mobile..."
+                                <input type="tel" inputmode="numeric" id="v_mobile" placeholder="Search by mobile..."
                                     onblur="checkVisitor()" required>
                             </div>
                             <div>
@@ -218,7 +218,7 @@
                         </div>
                     </div>
 
-                    <button type="button" class="action-btn" onclick="submitAdminBooking()">✅ Confirm
+                    <button type="button" id="adminBookBtn" class="action-btn" onclick="submitAdminBooking()">✅ Confirm
                         Appointment</button>
                     <p id="msg" style="text-align:center; margin-top:1rem; font-weight:600;"></p>
                 </form>
@@ -262,6 +262,7 @@
                                 <th>Visitor</th>
                                 <th>Host</th>
                                 <th>Department</th>
+                                <th>Photo</th>
                                 <th>Status</th>
                             </tr>
                         </thead>
@@ -271,15 +272,6 @@
                 </div>
             </div>
 
-            <div class="card" style="text-align:center; max-width:500px; margin:0 auto;">
-                <h3 style="margin-top:0;">🗄️ Database & Storage</h3>
-                <p style="color:var(--text-light); margin-bottom:2rem;">Direct access to system resources.</p>
-
-                <a href="http://localhost/phpmyadmin/index.php?route=/database/structure&db=visitor_management" target="_blank" class="action-btn"
-                    style="display:block; text-decoration:none; background:#10b981; margin-bottom:1rem;">📊 MySQL Database</a>
-                <a href="file:///C:/xampp/htdocs/visitor_photos" target="_blank" class="action-btn"
-                    style="display:block; text-decoration:none; background:#3b82f6;">📁 Local Photo Storage</a>
-            </div>
         </div>
 
 
@@ -290,11 +282,12 @@
             document.querySelectorAll('.tab-content').forEach(d => d.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById(id).classList.add('active');
-            event.target.classList.add('active');
+            const activeBtn = document.querySelector(`.tab-btn[data-tab="${id}"]`);
+            if (activeBtn) activeBtn.classList.add('active');
         }
 
         async function checkVisitor() {
-            const mobile = document.getElementById('v_mobile').value;
+            const mobile = document.getElementById('v_mobile').value.trim();
             const msg = document.getElementById('status-msg');
             if (mobile.length !== 10) { msg.innerText = ""; return; }
 
@@ -302,11 +295,15 @@
             msg.style.color = "var(--text-light)";
 
             try {
-                const res = await fetch(`/api/check_visitor?mobile=${mobile}`);
+                const res = await fetch(`/api/check_visitor?mobile=${encodeURIComponent(mobile)}`);
+                if (!res.ok) return;
                 const data = await res.json();
                 if (data.found) {
                     document.getElementById('v_name').value = data.name || "";
                     document.getElementById('v_company').value = data.company || "";
+                    if (data.vehicle) {
+                        document.getElementById('v_vehicle').value = data.vehicle;
+                    }
                     msg.innerHTML = "ℹ️ Found in Database. Auto-filled.";
                     msg.style.color = "var(--accent)";
                 } else {
@@ -317,19 +314,19 @@
         }
 
         async function submitAdminBooking() {
-            const btn = document.querySelector('.action-btn');
+            const btn = document.getElementById('adminBookBtn');
             const msg = document.getElementById('msg');
             btn.innerText = "Processing...";
             btn.disabled = true;
 
             const data = {
-                name: document.getElementById('v_name').value,
-                mobile: document.getElementById('v_mobile').value,
-                company: document.getElementById('v_company').value,
-                vehicle: document.getElementById('v_vehicle').value,
+                name: document.getElementById('v_name').value.trim(),
+                mobile: document.getElementById('v_mobile').value.trim(),
+                company: document.getElementById('v_company').value.trim(),
+                vehicle: document.getElementById('v_vehicle').value.trim(),
                 purpose: document.getElementById('v_purpose').value,
-                to_meet: document.getElementById('host_name').value,
-                department: document.getElementById('host_dept').value
+                to_meet: document.getElementById('host_name').value.trim(),
+                department: document.getElementById('host_dept').value.trim()
             };
 
             if (!data.name || !data.mobile) {
@@ -347,19 +344,21 @@
                 });
                 const result = await res.json();
 
-                if (result.status === 'success') {
+                if (res.ok && result.status === 'success') {
                     msg.innerText = "Success! Appointment Created.";
                     msg.style.color = "var(--success)";
                     document.getElementById('adminBookingForm').reset();
                     setTimeout(() => location.reload(), 1500);
                 } else {
-                    msg.innerText = "Error: " + result.message;
+                    msg.innerText = "Error: " + (result.message || "Could not create appointment.");
                     msg.style.color = "var(--danger)";
                     btn.innerText = "✅ Confirm Appointment";
                     btn.disabled = false;
                 }
             } catch (e) {
                 msg.innerText = "Network Error";
+                msg.style.color = "var(--danger)";
+                btn.innerText = "✅ Confirm Appointment";
                 btn.disabled = false;
             }
         }
@@ -368,43 +367,93 @@
             const to = document.getElementById('filter_to').value;
     
             if(!from || !to) { alert("Please select both dates."); return; }
+            if(from > to) { alert("From Date cannot be after To Date."); return; }
 
-            const res = await fetch('/api/admin/filter_data', {
-                 method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ from, to })
-           });
-            const result = await res.json();
-    
-           if(result.status === 'success') {
-               // Show the filtered results section
-               const filteredSection = document.getElementById('filtered_results');
-               filteredSection.style.display = 'block';
-               
-               const tbody = document.getElementById('filtered_tbody');
-               tbody.innerHTML = ""; 
+            try {
+                const res = await fetch('/api/admin/filter_data', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ from, to })
+                });
+                const result = await res.json();
         
-            if (result.data.length === 0) {
-                 tbody.innerHTML = "<tr><td colspan='6' style='text-align:center;'>No records found for this range.</td></tr>";
-                return;
-            }
-
-             result.data.reverse().forEach((row) => {
-                    tbody.innerHTML += `
-                       <tr>
-                           <td><strong>#${row[13] || '---'}</strong></td>
-                           <td>${row[0]} <span style="font-size:0.8rem; color:var(--text-light); display:block;">${row[1]}</span></td>
-                           <td><strong>${row[3]}</strong><br><span style="font-size:0.8rem;">${row[5]}</span></td>
-                           <td>${row[7]}</td>
-                           <td><span class="badge badge-blue">${row[8]}</span></td>
-                           <td>${row[10] ? `<span class="badge badge-red">OUT: ${row[10]}</span>` : '<span class="badge badge-green">INSIDE</span>'}</td>
-                      </tr>`;
-            });
+                if(res.ok && result.status === 'success') {
+                    // Show the filtered results section
+                    const filteredSection = document.getElementById('filtered_results');
+                    filteredSection.style.display = 'block';
+                    
+                    const tbody = document.getElementById('filtered_tbody');
+                    tbody.innerHTML = ""; 
             
-            // Scroll to filtered results
-            filteredSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-}
+                    if (result.data.length === 0) {
+                        tbody.innerHTML = "<tr><td colspan='7' style='text-align:center;'>No records found for this range.</td></tr>";
+                        return;
+                    }
+
+                    result.data.forEach((row) => {
+                        const tableRow = document.createElement('tr');
+                        const passCell = document.createElement('td');
+                        const passNumber = document.createElement('strong');
+                        passNumber.textContent = `#${row[12] || '---'}`;
+                        passCell.appendChild(passNumber);
+
+                        const timeCell = document.createElement('td');
+                        timeCell.append(`${row[0]} `);
+                        const entryTime = document.createElement('span');
+                        entryTime.style.cssText = 'font-size:0.8rem; color:var(--text-light); display:block;';
+                        entryTime.textContent = row[1] || '';
+                        timeCell.appendChild(entryTime);
+
+                        const visitorCell = document.createElement('td');
+                        const visitorName = document.createElement('strong');
+                        visitorName.textContent = row[3] || '';
+                        visitorCell.appendChild(visitorName);
+                        visitorCell.appendChild(document.createElement('br'));
+                        const company = document.createElement('span');
+                        company.style.fontSize = '0.8rem';
+                        company.textContent = row[5] || '';
+                        visitorCell.appendChild(company);
+
+                        const hostCell = document.createElement('td');
+                        hostCell.textContent = row[7] || '';
+                        const departmentCell = document.createElement('td');
+                        const department = document.createElement('span');
+                        department.className = 'badge badge-blue';
+                        department.textContent = row[8] || '';
+                        departmentCell.appendChild(department);
+
+                        const photoCell = document.createElement('td');
+                        if (row[13]) {
+                            const photoLink = document.createElement('a');
+                            photoLink.href = row[13];
+                            photoLink.target = '_blank';
+                            photoLink.rel = 'noopener';
+                            photoLink.textContent = 'View';
+                            photoCell.appendChild(photoLink);
+                        } else {
+                            photoCell.textContent = '—';
+                        }
+
+                        const statusCell = document.createElement('td');
+                        const status = document.createElement('span');
+                        status.className = row[9] ? 'badge badge-red' : 'badge badge-green';
+                        status.textContent = row[9] ? `OUT: ${row[9]}` : 'INSIDE';
+                        statusCell.appendChild(status);
+
+                        [passCell, timeCell, visitorCell, hostCell, departmentCell, photoCell, statusCell]
+                            .forEach(cell => tableRow.appendChild(cell));
+                        tbody.appendChild(tableRow);
+                    });
+                    
+                    // Scroll to filtered results
+                    filteredSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } else {
+                    alert(result.message || "Could not filter visitor records.");
+                }
+            } catch (e) {
+                alert("Network error while filtering records.");
+            }
+        }
 
 function clearFilter() {
     document.getElementById('filtered_results').style.display = 'none';
@@ -416,9 +465,10 @@ function downloadExcel() {
     const from = document.getElementById('filter_from').value;
     const to = document.getElementById('filter_to').value;
     if(!from || !to) { alert("Please select both dates."); return; }
+    if(from > to) { alert("From Date cannot be after To Date."); return; }
     
     // This triggers the browser's download manager
-    window.location.href = `/api/admin/download_report?from=${from}&to=${to}`;
+    window.location.href = `/api/admin/download_report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
 }
 
 
@@ -428,7 +478,6 @@ function downloadExcel() {
     <div style="position: fixed; bottom: 10px; right: 15px; color: rgba(0, 0, 0, 0.3); font-size: 12px; font-family: sans-serif; font-weight: 600; pointer-events: none; z-index: 9999;">
         Designed and Developed by Keethapriyan MR and Alan S at HIVE
     </div>
-</body>
 </body>
 
 </html>

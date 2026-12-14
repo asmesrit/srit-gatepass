@@ -1,0 +1,21 @@
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+*firebase*.json
+*service-account*.json
+*serviceAccount*.json
+credentials.json
+secrets.json
+
+# Development, docs, tests, and cache
+__pycache__/
+*.py[cod]
+venv/
+env/
+.pytest_cache/
+.git/
+.github/
+docs/
+test_*.py
+*.log

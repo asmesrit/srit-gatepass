@@ -18,6 +18,9 @@ htmlcov/
 config.py
 secrets.json
 credentials.json
+*service-account*.json
+*serviceAccount*.json
+*firebase*.json
 *.key
 *.pem
 *.cert

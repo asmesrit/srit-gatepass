@@ -1,6 +1,6 @@
-Flask==3.0.0
-mysql-connector-python==8.2.0
-python-dotenv==1.0.0
+Flask
+python-dotenv
 pytz
-Pillow==10.1.0
-bcrypt==4.1.2
+firebase-admin
+gspread
+google-api-python-client
