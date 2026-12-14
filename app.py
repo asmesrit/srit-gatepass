@@ -377,6 +377,87 @@ def logout():
     session.clear()
     return redirect("/")
 
+def _combine_visitor_entry_dt(row):
+    parsed_date = parse_datetime(row.get("date"))
+    parsed_created = parse_datetime(row.get("created_at"))
+    if parsed_created is not None:
+        if parsed_created.tzinfo is None:
+            return IST.localize(parsed_created)
+        return parsed_created.astimezone(IST)
+    if parsed_date is not None:
+        in_time_text = str(row.get("in_time") or "").strip()
+        for pattern in ("%H:%M:%S", "%H:%M"):
+            try:
+                parsed_time = datetime.strptime(in_time_text, pattern).time()
+                return IST.localize(datetime.combine(parsed_date.date(), parsed_time))
+            except ValueError:
+                continue
+        return IST.localize(datetime.combine(parsed_date.date(), time.min))
+    return None
+
+
+def _format_duration_inside(row, now_ist):
+    entry_dt = _combine_visitor_entry_dt(row)
+    if entry_dt is None:
+        return ""
+    total_minutes = max(0, int((now_ist - entry_dt).total_seconds() // 60))
+    days, rem_minutes = divmod(total_minutes, 1440)
+    hours, minutes = divmod(rem_minutes, 60)
+    if days > 0:
+        return f"{days}d {hours}h"
+    if hours > 0:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
+def _compute_analytics_bucket(rows):
+    dept_counts = {}
+    category_counts = {}
+    hour_counts = {}
+    host_counts = {}
+    inside = 0
+    vehicles = 0
+    laptops = 0
+
+    for row in rows:
+        if not row.get("out_time"):
+            inside += 1
+        vehicle = str(row.get("vehicle_number") or "").strip()
+        if vehicle and vehicle != "-":
+            vehicles += 1
+        laptop = str(row.get("laptop") or "").strip()
+        if laptop and laptop != "-":
+            laptops += 1
+
+        dept = str(row.get("department") or "").strip() or "Unspecified"
+        dept_counts[dept] = dept_counts.get(dept, 0) + 1
+
+        category = str(row.get("designation") or "").strip() or "Visitor"
+        category_counts[category] = category_counts.get(category, 0) + 1
+
+        host = str(row.get("to_meet") or "").strip()
+        if host:
+            host_counts[host] = host_counts.get(host, 0) + 1
+
+        entry_dt = _combine_visitor_entry_dt(row)
+        if entry_dt is not None:
+            hour_counts[entry_dt.hour] = hour_counts.get(entry_dt.hour, 0) + 1
+
+    return {
+        "total": len(rows),
+        "inside": inside,
+        "vehicles": vehicles,
+        "laptops": laptops,
+        "by_department": sorted(dept_counts.items(), key=lambda x: (-x[1], x[0])),
+        "by_category": sorted(category_counts.items(), key=lambda x: (-x[1], x[0])),
+        "by_hour": [
+            (f"{hour:02d}:00", count)
+            for hour, count in sorted(hour_counts.items())
+        ],
+        "top_hosts": sorted(host_counts.items(), key=lambda x: (-x[1], x[0]))[:5],
+    }
+
+
 @app.route('/dashboard')
 def dashboard():
     if 'user' not in session:
@@ -392,6 +473,8 @@ def dashboard():
     
     elif role == 'Admin':
         store = get_sheets_store()
+        now_ist = datetime.now(IST)
+        today_date = now_ist.date()
         visitor_rows = store.get_records("Visitors")
         visitor_rows.sort(
             key=lambda row: datetime_sort_key(row.get("created_at")),
@@ -404,7 +487,7 @@ def dashboard():
                 "in_time": format_time(row.get("in_time")),
                 "mobile": row.get("mobile", ""),
                 "name": row.get("name", ""),
-                "designation": row.get("designation", ""),
+                "designation": row.get("designation", "") or "Visitor",
                 "company": row.get("company", ""),
                 "laptop": row.get("laptop") or "-",
                 "to_meet": row.get("to_meet", ""),
@@ -414,23 +497,56 @@ def dashboard():
                 "vehicle_number": row.get("vehicle_number") or "-",
                 "photo_url": "/api/photo/{}".format(row.get("id")) if row.get("photo_file_id") else "",
             }
-            for row in visitor_rows[:20]
+            for row in visitor_rows[:50]
         ]
-        active_visitors = [
-            {
-                "id": row.get("id", ""),
-                "date": format_date(row.get("date")),
-                "in_time": format_time(row.get("in_time")),
-                "mobile": row.get("mobile", ""),
-                "name": row.get("name", ""),
-                "company": row.get("company", ""),
-                "to_meet": row.get("to_meet", ""),
-                "department": row.get("department", ""),
-                "photo_url": "/api/photo/{}".format(row.get("id")) if row.get("photo_file_id") else "",
-            }
-            for row in visitor_rows
-            if not row.get("out_time")
-        ]
+
+        active_visitors = []
+        today_rows = []
+        week_rows = []
+        today_checkouts = 0
+        previous_day_open = 0
+        week_cutoff = today_date - timedelta(days=6)
+        departments = set()
+        designations = set()
+
+        for row in visitor_rows:
+            dept = str(row.get("department") or "").strip()
+            if dept:
+                departments.add(dept)
+            desig = str(row.get("designation") or "").strip()
+            if desig:
+                designations.add(desig)
+
+            parsed_date = parse_datetime(row.get("date"))
+            row_date = parsed_date.date() if parsed_date else None
+            if row_date == today_date:
+                today_rows.append(row)
+                if row.get("out_time"):
+                    today_checkouts += 1
+            if row_date and week_cutoff <= row_date <= today_date:
+                week_rows.append(row)
+
+            if not row.get("out_time"):
+                is_prev_day = bool(row_date and row_date < today_date)
+                if is_prev_day:
+                    previous_day_open += 1
+                active_visitors.append({
+                    "id": row.get("id", ""),
+                    "date": format_date(row.get("date")),
+                    "in_time": format_time(row.get("in_time")),
+                    "mobile": row.get("mobile", ""),
+                    "name": row.get("name", ""),
+                    "designation": row.get("designation") or "Visitor",
+                    "company": row.get("company", ""),
+                    "vehicle_number": row.get("vehicle_number") or "-",
+                    "laptop": row.get("laptop") or "-",
+                    "to_meet": row.get("to_meet", ""),
+                    "department": row.get("department", ""),
+                    "duration": _format_duration_inside(row, now_ist),
+                    "is_previous_day": is_prev_day,
+                    "photo_url": "/api/photo/{}".format(row.get("id")) if row.get("photo_file_id") else "",
+                })
+
         booking_rows = store.get_records("Bookings")
         booking_rows.sort(
             key=lambda row: datetime_sort_key(row.get("booking_time")),
@@ -446,12 +562,49 @@ def dashboard():
             for row in booking_rows
             if str(row.get("status", "")).lower() != "pending"
         ][:50]
+
+        access_users = []
+        for row in store.get_records("Access"):
+            email = str(row.get("email") or "").strip()
+            role_val = normalize_role(row.get("role"))
+            if not email and not role_val:
+                continue
+            dept_val = str(row.get("department") or "").strip() or get_dept_from_email(email)
+            if dept_val:
+                departments.add(dept_val)
+            access_users.append({
+                "email": email,
+                "name": str(row.get("name") or "").strip() or "-",
+                "role": role_val or "-",
+                "department": dept_val,
+            })
+        access_users.sort(key=lambda u: (u["role"], u["name"].lower(), u["email"].lower()))
+
+        admin_stats = {
+            "active_count": len(active_visitors),
+            "today_entries": len(today_rows),
+            "today_checkouts": today_checkouts,
+            "pending_bookings": len(upcoming_bookings),
+            "previous_day_open": previous_day_open,
+            "total_visits": len(visitor_rows),
+        }
+        analytics = {
+            "today": _compute_analytics_bucket(today_rows),
+            "week": _compute_analytics_bucket(week_rows),
+            "all": _compute_analytics_bucket(visitor_rows),
+        }
+
         return render_template(
             'admin_dashboard.html',
             visitors=visitors_data,
             active_visitors=active_visitors,
             bookings=upcoming_bookings,
-            past_bookings=past_bookings
+            past_bookings=past_bookings,
+            admin_stats=admin_stats,
+            analytics=analytics,
+            access_users=access_users,
+            department_options=sorted(departments),
+            designation_options=sorted(designations or {"Visitor", "Parent", "Student", "Vendor", "Guest"}),
         )
     
     return "Unknown Role"
@@ -507,6 +660,115 @@ def book_visitor():
         })
     return jsonify({'status': 'success'})
 
+@app.route('/api/faculty/bookings', methods=['GET'])
+def faculty_bookings():
+    if session.get('role') not in ('Faculty', 'Admin'):
+        return jsonify({'status': 'error', 'message': 'Unauthorized'}), 403
+
+    user_email = str(session.get('user') or '').strip().lower()
+    rows = [
+        row for row in get_sheets_store().get_records("Bookings")
+        if str(row.get("booked_by_email") or "").strip().lower() == user_email
+    ]
+    rows.sort(
+        key=lambda row: datetime_sort_key(row.get("booking_time")),
+        reverse=True,
+    )
+
+    bookings = []
+    summary = {"pending": 0, "arrived": 0, "cancelled": 0, "total": len(rows)}
+    for row in rows:
+        status_raw = str(row.get("status") or "Pending").strip()
+        status_key = status_raw.lower()
+        if status_key in summary:
+            summary[status_key] += 1
+        booking_dt = parse_datetime(row.get("booking_time"))
+        bookings.append({
+            "id": row.get("id", ""),
+            "date": booking_dt.strftime("%d-%m-%Y") if booking_dt else "",
+            "time": booking_dt.strftime("%I:%M %p") if booking_dt else "",
+            "visitor_name": row.get("visitor_name", ""),
+            "visitor_mobile": row.get("visitor_mobile", ""),
+            "company": row.get("company") or "-",
+            "vehicle_number": row.get("vehicle_number") or "-",
+            "purpose": row.get("purpose", ""),
+            "host_name": row.get("host_name", ""),
+            "host_department": row.get("host_department", ""),
+            "status": status_raw,
+        })
+
+    return jsonify({"status": "success", "bookings": bookings, "summary": summary})
+
+
+@app.route('/api/bookings/cancel', methods=['POST'])
+def cancel_booking():
+    role = session.get('role')
+    if role not in ('Faculty', 'Admin'):
+        return jsonify({'status': 'error', 'message': 'Unauthorized'}), 403
+
+    data = request.get_json(silent=True) or {}
+    booking_id = str(data.get('booking_id') or '').strip()
+    if not booking_id:
+        return jsonify({'status': 'error', 'message': 'Booking ID is required.'}), 400
+
+    store = get_sheets_store()
+    with store.locked():
+        booking = next(
+            (
+                row for row in store.get_records("Bookings")
+                if str(row.get("id") or "").strip() == booking_id
+            ),
+            None,
+        )
+        if not booking:
+            return jsonify({'status': 'error', 'message': 'Booking not found.'}), 404
+        if role == 'Faculty':
+            owner = str(booking.get("booked_by_email") or "").strip().lower()
+            if owner != str(session.get("user") or "").strip().lower():
+                return jsonify({'status': 'error', 'message': 'Unauthorized'}), 403
+        if str(booking.get("status") or "").strip().lower() != "pending":
+            return jsonify({'status': 'error', 'message': 'Only pending bookings can be cancelled.'}), 400
+
+        updated = store.update_record(
+            "Bookings",
+            "id",
+            booking_id,
+            {"status": "Cancelled", "updated_at": datetime.now(IST).isoformat()},
+        )
+        if not updated:
+            return jsonify({'status': 'error', 'message': 'Could not update booking.'}), 503
+
+    return jsonify({'status': 'success'})
+
+
+@app.route('/api/security/stats', methods=['GET'])
+def security_stats():
+    if session.get('role') != 'Security':
+        return jsonify({'status': 'error', 'message': 'Unauthorized'}), 403
+
+    store = get_sheets_store()
+    today_date = datetime.now(IST).date()
+    visitor_rows = store.get_records("Visitors")
+    booking_rows = store.get_records("Bookings")
+
+    pending_count = sum(
+        1 for row in booking_rows
+        if str(row.get("status") or "").strip().lower() == "pending"
+    )
+    active_count = sum(1 for row in visitor_rows if not row.get("out_time"))
+    today_entries = sum(
+        1 for row in visitor_rows
+        if (parsed := parse_datetime(row.get("date"))) and parsed.date() == today_date
+    )
+
+    return jsonify({
+        "status": "success",
+        "pending_bookings": pending_count,
+        "active_visitors": active_count,
+        "today_entries": today_entries,
+    })
+
+
 @app.route('/api/get_today_bookings', methods=['GET'])
 def get_today_bookings():
     if session.get('role') != 'Security':
@@ -537,7 +799,14 @@ def get_today_bookings():
     
     return jsonify(result)
 
-def _filter_visitors_by_date(start_date_str, end_date_str):
+def _filter_visitors_by_date(
+    start_date_str,
+    end_date_str,
+    department="",
+    designation="",
+    status="",
+    query="",
+):
     try:
         start_dt = date.fromisoformat(str(start_date_str or "").strip())
         end_dt = date.fromisoformat(str(end_date_str or "").strip())
@@ -546,11 +815,37 @@ def _filter_visitors_by_date(start_date_str, end_date_str):
     if start_dt > end_dt:
         raise ValueError("Select a valid date range.")
 
+    dept_filter = str(department or "").strip().lower()
+    desig_filter = str(designation or "").strip().lower()
+    status_filter = str(status or "").strip().lower()
+    query_filter = str(query or "").strip().lower()
+
     matched = []
     for row in get_sheets_store().get_records("Visitors"):
         parsed = parse_datetime(row.get("date"))
-        if parsed and start_dt <= parsed.date() <= end_dt:
-            matched.append((parsed.date(), row))
+        if not (parsed and start_dt <= parsed.date() <= end_dt):
+            continue
+        if dept_filter and str(row.get("department") or "").strip().lower() != dept_filter:
+            continue
+        if desig_filter and (str(row.get("designation") or "").strip() or "visitor").lower() != desig_filter:
+            continue
+        is_out = bool(str(row.get("out_time") or "").strip())
+        if status_filter == "inside" and is_out:
+            continue
+        if status_filter == "out" and not is_out:
+            continue
+        if query_filter:
+            searchable = " ".join([
+                str(row.get("id") or ""),
+                str(row.get("name") or ""),
+                str(row.get("mobile") or ""),
+                str(row.get("company") or ""),
+                str(row.get("to_meet") or ""),
+                str(row.get("vehicle_number") or ""),
+            ]).lower()
+            if query_filter not in searchable:
+                continue
+        matched.append((parsed.date(), row))
     matched.sort(
         key=lambda item: (item[0], str(item[1].get("in_time") or "")),
         reverse=True,
@@ -565,11 +860,29 @@ def filter_data():
     
     data = request.get_json(silent=True) or {}
     try:
-        filtered_rows = _filter_visitors_by_date(data.get('from'), data.get('to'))
+        filtered_rows = _filter_visitors_by_date(
+            data.get('from'),
+            data.get('to'),
+            department=data.get('department', ''),
+            designation=data.get('designation', ''),
+            status=data.get('status', ''),
+            query=data.get('q', ''),
+        )
     except ValueError as error:
         return jsonify({'status': 'error', 'message': str(error)}), 400
     data_list = []
+    inside_count = 0
+    vehicle_count = 0
+    laptop_count = 0
     for row in filtered_rows:
+        if not row.get("out_time"):
+            inside_count += 1
+        vehicle = str(row.get("vehicle_number") or "").strip()
+        if vehicle and vehicle != "-":
+            vehicle_count += 1
+        laptop = str(row.get("laptop") or "").strip()
+        if laptop and laptop != "-":
+            laptop_count += 1
         data_list.append([
             format_date(row.get('date')),
             format_time(row.get('in_time')),
@@ -593,7 +906,13 @@ def filter_data():
     return jsonify({
         'status': 'success',
         'headers': headers,
-        'data': data_list
+        'data': data_list,
+        'summary': {
+            'total': len(filtered_rows),
+            'inside': inside_count,
+            'vehicles': vehicle_count,
+            'laptops': laptop_count,
+        },
     })
 
 @app.route('/api/admin/download_report', methods=['GET'])
@@ -604,7 +923,14 @@ def download_report():
     start_date = request.args.get('from')
     end_date = request.args.get('to')
     try:
-        rows = _filter_visitors_by_date(start_date, end_date)
+        rows = _filter_visitors_by_date(
+            start_date,
+            end_date,
+            department=request.args.get('department', ''),
+            designation=request.args.get('designation', ''),
+            status=request.args.get('status', ''),
+            query=request.args.get('q', ''),
+        )
     except ValueError:
         return "Invalid date range", 400
     
@@ -899,10 +1225,12 @@ def exit_visitor():
 @app.route('/api/get_active_visitors', methods=['GET'])
 def get_active_visitors():
     """Get all visitors currently inside (no exit time)"""
-    if session.get('role') != 'Security':
+    if session.get('role') not in ('Security', 'Admin'):
         return jsonify({'status': 'error', 'message': 'Unauthorized'}), 403
     
     try:
+        now_ist = datetime.now(IST)
+        today_date = now_ist.date()
         active_visitors = [
             visitor for visitor in get_sheets_store().get_records("Visitors")
             if not visitor.get("out_time")
@@ -914,13 +1242,19 @@ def get_active_visitors():
         
         result = []
         for visitor in active_visitors:
+            parsed_date = parse_datetime(visitor.get("date"))
+            is_prev_day = bool(parsed_date and parsed_date.date() < today_date)
             result.append({
                 'id': visitor.get('id', ''),
+                'date': format_date(visitor.get('date')),
                 'name': visitor.get('name', ''),
                 'company': visitor.get('company') or '-',
+                'vehicle_number': visitor.get('vehicle_number') or '-',
                 'to_meet': visitor.get('to_meet', ''),
                 'department': visitor.get('department', ''),
                 'entry_time': format_time(visitor.get('in_time')),
+                'duration': _format_duration_inside(visitor, now_ist),
+                'is_previous_day': is_prev_day,
                 'mobile': visitor.get('mobile', ''),
                 'photo_url': '/api/photo/{}'.format(visitor.get('id')) if visitor.get('photo_file_id') else ''
             })
@@ -934,7 +1268,7 @@ def get_active_visitors():
 @app.route('/api/checkout_visitor', methods=['POST'])
 def checkout_visitor():
     """Check out a visitor by ID with optional custom time"""
-    if session.get('role') != 'Security':
+    if session.get('role') not in ('Security', 'Admin'):
         return jsonify({'status': 'error', 'message': 'Unauthorized'}), 403
     
     try:

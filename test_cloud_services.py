@@ -432,6 +432,195 @@ class VercelAndBugfixTests(unittest.TestCase):
         self.assertEqual(from_dict.call_args.args[0]["project_id"], "p1")
 
 
+class DashboardEnhancementTests(unittest.TestCase):
+    def test_faculty_bookings_returns_only_own_bookings_and_summary(self):
+        client = app_module.app.test_client()
+        with client.session_transaction() as session:
+            session["role"] = "Faculty"
+            session["user"] = "fac1@sritcbe.ac.in"
+
+        fake_store = Mock()
+        fake_store.get_records.return_value = [
+            {
+                "id": "b1",
+                "booking_time": "2026-12-14T10:00:00+05:30",
+                "booked_by_email": "fac1@sritcbe.ac.in",
+                "visitor_name": "Guest 1",
+                "visitor_mobile": "9876543210",
+                "purpose": "Meeting",
+                "status": "Pending",
+            },
+            {
+                "id": "b2",
+                "booking_time": "2026-12-13T09:00:00+05:30",
+                "booked_by_email": "fac1@sritcbe.ac.in",
+                "visitor_name": "Guest 2",
+                "visitor_mobile": "9876543211",
+                "purpose": "Lecture",
+                "status": "Arrived",
+            },
+            {
+                "id": "b3",
+                "booking_time": "2026-12-14T11:00:00+05:30",
+                "booked_by_email": "other@sritcbe.ac.in",
+                "visitor_name": "Other Guest",
+                "visitor_mobile": "9999999999",
+                "purpose": "Other",
+                "status": "Pending",
+            },
+        ]
+        with patch.object(app_module, "get_sheets_store", return_value=fake_store):
+            resp = client.get("/api/faculty/bookings")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+        self.assertEqual(body["summary"], {"pending": 1, "arrived": 1, "cancelled": 0, "total": 2})
+        self.assertEqual([b["id"] for b in body["bookings"]], ["b1", "b2"])
+
+    def test_faculty_can_cancel_own_pending_booking_but_not_others(self):
+        client = app_module.app.test_client()
+        with client.session_transaction() as session:
+            session["role"] = "Faculty"
+            session["user"] = "fac1@sritcbe.ac.in"
+
+        fake_store = Mock()
+        fake_store.locked.return_value = nullcontext()
+        fake_store.update_record.return_value = True
+        fake_store.get_records.return_value = [
+            {
+                "id": "b-own",
+                "booked_by_email": "fac1@sritcbe.ac.in",
+                "status": "Pending",
+            },
+            {
+                "id": "b-other",
+                "booked_by_email": "other@sritcbe.ac.in",
+                "status": "Pending",
+            },
+        ]
+        with patch.object(app_module, "get_sheets_store", return_value=fake_store):
+            ok_resp = client.post("/api/bookings/cancel", json={"booking_id": "b-own"})
+            deny_resp = client.post("/api/bookings/cancel", json={"booking_id": "b-other"})
+
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(
+            fake_store.update_record.call_args.args[3]["status"],
+            "Cancelled",
+        )
+        self.assertEqual(deny_resp.status_code, 403)
+
+    def test_admin_can_checkout_visitor_and_filter_with_department_and_status(self):
+        client = app_module.app.test_client()
+        with client.session_transaction() as session:
+            session["role"] = "Admin"
+            session["user"] = "admin@sritcbe.ac.in"
+
+        fake_store = Mock()
+        fake_store.locked.return_value = nullcontext()
+        fake_store.update_record.return_value = True
+        fake_store.get_records.return_value = [
+            {
+                "id": "v-prev",
+                "date": "2026-12-13",
+                "in_time": "10:00:00",
+                "mobile": "9876543210",
+                "name": "Prev Visitor",
+                "designation": "Parent",
+                "department": "CSE",
+                "to_meet": "Prof A",
+                "out_time": "",
+            },
+            {
+                "id": "v-out",
+                "date": "2026-12-13",
+                "in_time": "11:00:00",
+                "mobile": "9876543211",
+                "name": "Out Visitor",
+                "designation": "Vendor",
+                "department": "IT",
+                "to_meet": "Prof B",
+                "out_time": "12:00:00",
+            },
+        ]
+
+        with patch.object(app_module, "get_sheets_store", return_value=fake_store):
+            checkout_resp = client.post(
+                "/api/checkout_visitor",
+                json={"visitor_id": "v-prev", "custom_time": "17:30"},
+            )
+            filter_resp = client.post(
+                "/api/admin/filter_data",
+                json={
+                    "from": "2026-12-13",
+                    "to": "2026-12-13",
+                    "department": "CSE",
+                    "status": "inside",
+                },
+            )
+
+        self.assertEqual(checkout_resp.status_code, 200)
+        self.assertEqual(checkout_resp.get_json()["out_time"], "05:30 PM")
+        self.assertEqual(filter_resp.status_code, 200)
+        body = filter_resp.get_json()
+        self.assertEqual(len(body["data"]), 1)
+        self.assertEqual(body["data"][0][3], "Prev Visitor")
+        self.assertEqual(body["summary"]["inside"], 1)
+
+    def test_security_stats_returns_live_counts(self):
+        client = app_module.app.test_client()
+        with client.session_transaction() as session:
+            session["role"] = "Security"
+            session["user"] = "sec@sritcbe.ac.in"
+
+        today_iso = app_module.datetime.now(app_module.IST).date().isoformat()
+        fake_store = Mock()
+        fake_store.get_records.side_effect = [
+            [
+                {"id": "v1", "date": today_iso, "out_time": ""},
+                {"id": "v2", "date": "2026-12-01", "out_time": ""},
+            ],
+            [
+                {"id": "b1", "status": "Pending"},
+                {"id": "b2", "status": "Arrived"},
+            ],
+        ]
+        with patch.object(app_module, "get_sheets_store", return_value=fake_store):
+            resp = client.get("/api/security/stats")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json(), {
+            "status": "success",
+            "pending_bookings": 1,
+            "active_visitors": 2,
+            "today_entries": 1,
+        })
+
+    def test_faculty_and_admin_dashboards_render_new_sections(self):
+        client = app_module.app.test_client()
+        with client.session_transaction() as session:
+            session["role"] = "Faculty"
+            session["user"] = "fac@sritcbe.ac.in"
+            session["name"] = "Faculty One"
+            session["dept"] = "CSE"
+        fac_resp = client.get("/dashboard")
+        self.assertEqual(fac_resp.status_code, 200)
+        self.assertIn(b"My Bookings", fac_resp.data)
+        self.assertIn(b"Book Again", fac_resp.data)
+
+        with client.session_transaction() as session:
+            session["role"] = "Admin"
+            session["user"] = "admin@sritcbe.ac.in"
+            session["name"] = "Admin One"
+        store = Mock()
+        store.get_records.return_value = []
+        with patch.object(app_module, "get_sheets_store", return_value=store):
+            adm_resp = client.get("/dashboard")
+        self.assertEqual(adm_resp.status_code, 200)
+        self.assertIn(b"Campus Analytics", adm_resp.data)
+        self.assertIn(b"Previous-Day Open", adm_resp.data)
+        self.assertIn(b"Access List", adm_resp.data)
+
+
 class DrivePhotoStorageTests(unittest.TestCase):
     def test_visitor_entry_uploads_photo_and_stores_drive_reference(self):
         image = b"\xff\xd8\xfftest-image"

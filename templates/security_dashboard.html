@@ -40,6 +40,21 @@
     </header>
 
     <div class="container">
+        <div class="mini-stat-strip">
+            <div class="mini-stat">
+                <span>Pending Bookings</span>
+                <strong id="sec-stat-pending" style="color:var(--warning);">—</strong>
+            </div>
+            <div class="mini-stat">
+                <span>Currently Inside</span>
+                <strong id="sec-stat-inside" style="color:var(--success);">—</strong>
+            </div>
+            <div class="mini-stat">
+                <span>Today's Entries</span>
+                <strong id="sec-stat-today" style="color:var(--accent);">—</strong>
+            </div>
+        </div>
+
         <div class="tabs">
             <button class="tab-btn active" data-tab="bookings" onclick="showTab('bookings')">📅 Bookings</button>
             <button class="tab-btn" data-tab="entry" onclick="showTab('entry')">Entry</button>
@@ -48,23 +63,29 @@
 
         <div id="bookings" class="tab-content active">
             <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-                    <h2 style="margin:0;">Today's Pre-Booked Visitors</h2>
-                    <button onclick="loadBookings()" class="btn-sm action-btn"
-                        style="width:auto; margin:0; padding:8px 15px;">🔄 Refresh</button>
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:1rem;">
+                    <h2 style="margin:0;">Pre-Booked Visitors</h2>
+                    <div style="display:flex; gap:8px; align-items:center; flex:1; max-width:420px; justify-content:flex-end;">
+                        <input type="text" id="booking-search" placeholder="Search name, mobile, host..."
+                            oninput="renderBookings()" style="padding:8px 12px;">
+                        <button onclick="loadBookings()" class="btn-sm action-btn"
+                            style="width:auto; margin:0; padding:8px 15px; white-space:nowrap;">🔄 Refresh</button>
+                    </div>
                 </div>
-                <table class="booking-table">
-                    <thead>
-                        <tr>
-                            <th>Visitor</th>
-                            <th>Mobile</th>
-                            <th>Booked By</th>
-                            <th>Dept</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody id="booking-list-body"></tbody>
-                </table>
+                <div class="table-container">
+                    <table class="booking-table">
+                        <thead>
+                            <tr>
+                                <th>Visitor</th>
+                                <th>Mobile</th>
+                                <th>Purpose / Vehicle</th>
+                                <th>Booked By</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="booking-list-body"></tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
@@ -115,24 +136,30 @@
 
         <div id="exit" class="tab-content">
             <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:1rem;">
                     <h2 style="margin:0;">Active Visitors (Currently Inside)</h2>
-                    <button onclick="loadActiveVisitors()" class="btn-sm action-btn"
-                        style="width:auto; margin:0; padding:8px 15px;">🔄 Refresh</button>
+                    <div style="display:flex; gap:8px; align-items:center; flex:1; max-width:420px; justify-content:flex-end;">
+                        <input type="text" id="exit-search" placeholder="Search name, mobile, vehicle..."
+                            oninput="renderActiveVisitors()" style="padding:8px 12px;">
+                        <button onclick="loadActiveVisitors()" class="btn-sm action-btn"
+                            style="width:auto; margin:0; padding:8px 15px; white-space:nowrap;">🔄 Refresh</button>
+                    </div>
                 </div>
-                <table class="booking-table">
-                    <thead>
-                        <tr>
-                            <th>Name</th>
-                            <th>Company</th>
-                            <th>To Meet</th>
-                            <th>Entry Time</th>
-                            <th>Photo</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody id="active-visitors-body"></tbody>
-                </table>
+                <div class="table-container">
+                    <table class="booking-table">
+                        <thead>
+                            <tr>
+                                <th>Visitor</th>
+                                <th>Vehicle</th>
+                                <th>To Meet</th>
+                                <th>Entry Time</th>
+                                <th>Photo</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="active-visitors-body"></tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
@@ -367,6 +394,24 @@
             setCameraStatus('Photo captured. Review it below before saving.');
         }
 
+        let bookingsCache = [];
+        let activeVisitorsCache = [];
+
+        async function loadSecurityStats() {
+            try {
+                const res = await fetch('/api/security/stats');
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data.status === 'success') {
+                    document.getElementById('sec-stat-pending').textContent = data.pending_bookings ?? 0;
+                    document.getElementById('sec-stat-inside').textContent = data.active_visitors ?? 0;
+                    document.getElementById('sec-stat-today').textContent = data.today_entries ?? 0;
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
         function showTab(id) {
             if (id !== 'entry') stopCamera();
             document.querySelectorAll('.tab-content').forEach(d => d.classList.remove('active'));
@@ -392,28 +437,9 @@
                     }
                     throw new Error(data.message || 'Error loading bookings');
                 }
-                tbody.innerHTML = "";
-                if (data.length === 0) {
-                    tbody.innerHTML = "<tr><td colspan='5' style='text-align:center'>No pending bookings today.</td></tr>";
-                    return;
-                }
-                data.forEach(b => {
-                    const row = document.createElement('tr');
-                    [b.visitor, b.mobile, b.booked_by, b.dept].forEach(value => {
-                        const cell = document.createElement('td');
-                        cell.textContent = value || '';
-                        row.appendChild(cell);
-                    });
-                    const actionCell = document.createElement('td');
-                    const button = document.createElement('button');
-                    button.className = 'btn-sm action-btn';
-                    button.style.cssText = 'margin:0; width:auto; padding:5px 10px;';
-                    button.textContent = 'Process';
-                    button.addEventListener('click', () => processBooking(b.mobile));
-                    actionCell.appendChild(button);
-                    row.appendChild(actionCell);
-                    tbody.appendChild(row);
-                });
+                bookingsCache = data;
+                loadSecurityStats();
+                renderBookings();
             } catch (e) {
                 tbody.innerHTML = "";
                 const row = document.createElement('tr');
@@ -424,6 +450,70 @@
                 row.appendChild(cell);
                 tbody.appendChild(row);
             }
+        }
+
+        function renderBookings() {
+            const tbody = document.getElementById('booking-list-body');
+            const query = (document.getElementById('booking-search')?.value || '').trim().toLowerCase();
+            const filtered = bookingsCache.filter(b => {
+                if (!query) return true;
+                return `${b.visitor || ''} ${b.mobile || ''} ${b.booked_by || ''} ${b.dept || ''}`.toLowerCase().includes(query);
+            });
+
+            tbody.innerHTML = "";
+            if (filtered.length === 0) {
+                tbody.innerHTML = "<tr><td colspan='5' style='text-align:center'>No pending bookings found.</td></tr>";
+                return;
+            }
+            filtered.forEach(b => {
+                const row = document.createElement('tr');
+
+                const visitorCell = document.createElement('td');
+                const visitorName = document.createElement('strong');
+                visitorName.textContent = b.visitor || '';
+                visitorCell.appendChild(visitorName);
+                if (b.company && b.company !== '-') {
+                    const comp = document.createElement('span');
+                    comp.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
+                    comp.textContent = b.company;
+                    visitorCell.appendChild(comp);
+                }
+                row.appendChild(visitorCell);
+
+                const mobileCell = document.createElement('td');
+                mobileCell.textContent = b.mobile || '';
+                row.appendChild(mobileCell);
+
+                const purposeCell = document.createElement('td');
+                purposeCell.textContent = b.purpose || '-';
+                if (b.vehicle_number && b.vehicle_number !== '-') {
+                    const veh = document.createElement('span');
+                    veh.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
+                    veh.textContent = `🚗 ${b.vehicle_number}`;
+                    purposeCell.appendChild(veh);
+                }
+                row.appendChild(purposeCell);
+
+                const hostCell = document.createElement('td');
+                hostCell.textContent = `${b.booked_by || ''} (${b.dept || ''})`;
+                if (b.time) {
+                    const timeSpan = document.createElement('span');
+                    timeSpan.style.cssText = 'display:block; font-size:0.78rem; color:var(--text-light);';
+                    timeSpan.textContent = b.time;
+                    hostCell.appendChild(timeSpan);
+                }
+                row.appendChild(hostCell);
+
+                const actionCell = document.createElement('td');
+                const button = document.createElement('button');
+                button.className = 'btn-sm action-btn';
+                button.style.cssText = 'margin:0; width:auto; padding:5px 10px;';
+                button.textContent = 'Process';
+                button.addEventListener('click', () => processBooking(b.mobile));
+                actionCell.appendChild(button);
+                row.appendChild(actionCell);
+                tbody.appendChild(row);
+            });
         }
 
         function processBooking(mobile) {
@@ -551,6 +641,7 @@
                     cleanedUp = true;
                     window.removeEventListener('afterprint', finishPrint);
                     resetEntryForm();
+                    loadSecurityStats();
                 };
                 window.addEventListener('afterprint', finishPrint, { once: true });
                 window.print();
@@ -579,43 +670,80 @@
                     }
                     throw new Error(data.message || 'Error loading active visitors');
                 }
-                tbody.innerHTML = "";
-                if (data.length === 0) {
-                    tbody.innerHTML = "<tr><td colspan='6' style='text-align:center'>No active visitors currently inside.</td></tr>";
-                    return;
-                }
-                data.forEach(v => {
-                    const row = document.createElement('tr');
-                    [v.name, v.company, `${v.to_meet} - ${v.department}`, v.entry_time].forEach(value => {
-                        const cell = document.createElement('td');
-                        cell.textContent = value || '';
-                        row.appendChild(cell);
-                    });
-                    const photoCell = document.createElement('td');
-                    if (v.photo_url) {
-                        const photoLink = document.createElement('a');
-                        photoLink.href = v.photo_url;
-                        photoLink.target = '_blank';
-                        photoLink.rel = 'noopener';
-                        photoLink.textContent = 'View';
-                        photoCell.appendChild(photoLink);
-                    } else {
-                        photoCell.textContent = '—';
-                    }
-                    row.appendChild(photoCell);
-                    const actionCell = document.createElement('td');
-                    const button = document.createElement('button');
-                    button.className = 'btn-sm action-btn';
-                    button.style.cssText = 'margin:0; width:auto; padding:5px 10px; background:#dc2626; border:none;';
-                    button.textContent = '✓ Check Out';
-                    button.addEventListener('click', () => openCheckoutModal(v.id, v.name, v.entry_time));
-                    actionCell.appendChild(button);
-                    row.appendChild(actionCell);
-                    tbody.appendChild(row);
-                });
+                activeVisitorsCache = data;
+                loadSecurityStats();
+                renderActiveVisitors();
             } catch (e) {
                 tbody.innerHTML = "<tr><td colspan='6'>Error loading active visitors</td></tr>";
             }
+        }
+
+        function renderActiveVisitors() {
+            const tbody = document.getElementById('active-visitors-body');
+            const query = (document.getElementById('exit-search')?.value || '').trim().toLowerCase();
+            const filtered = activeVisitorsCache.filter(v => {
+                if (!query) return true;
+                return `${v.name || ''} ${v.mobile || ''} ${v.company || ''} ${v.vehicle_number || ''} ${v.to_meet || ''}`.toLowerCase().includes(query);
+            });
+
+            tbody.innerHTML = "";
+            if (filtered.length === 0) {
+                tbody.innerHTML = "<tr><td colspan='6' style='text-align:center'>No matching active visitors inside.</td></tr>";
+                return;
+            }
+
+            filtered.forEach(v => {
+                const row = document.createElement('tr');
+
+                const nameCell = document.createElement('td');
+                const nameEl = document.createElement('strong');
+                nameEl.textContent = v.name || '';
+                nameCell.appendChild(nameEl);
+                const sub = document.createElement('span');
+                sub.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
+                sub.textContent = [v.mobile, v.company && v.company !== '-' ? v.company : ''].filter(Boolean).join(' • ');
+                nameCell.appendChild(sub);
+                row.appendChild(nameCell);
+
+                const vehCell = document.createElement('td');
+                vehCell.textContent = v.vehicle_number || '-';
+                row.appendChild(vehCell);
+
+                const meetCell = document.createElement('td');
+                meetCell.textContent = `${v.to_meet || ''} - ${v.department || ''}`;
+                row.appendChild(meetCell);
+
+                const timeCell = document.createElement('td');
+                timeCell.textContent = v.entry_time || '';
+                const dur = document.createElement('span');
+                dur.style.cssText = 'display:block; font-size:0.78rem; color:var(--text-light);';
+                dur.textContent = v.is_previous_day ? `${v.date} (${v.duration})` : (v.duration ? `Inside ${v.duration}` : '');
+                timeCell.appendChild(dur);
+                row.appendChild(timeCell);
+
+                const photoCell = document.createElement('td');
+                if (v.photo_url) {
+                    const photoLink = document.createElement('a');
+                    photoLink.href = v.photo_url;
+                    photoLink.target = '_blank';
+                    photoLink.rel = 'noopener';
+                    photoLink.textContent = 'View';
+                    photoCell.appendChild(photoLink);
+                } else {
+                    photoCell.textContent = '—';
+                }
+                row.appendChild(photoCell);
+
+                const actionCell = document.createElement('td');
+                const button = document.createElement('button');
+                button.className = 'btn-sm action-btn';
+                button.style.cssText = 'margin:0; width:auto; padding:5px 10px; background:#dc2626; border:none;';
+                button.textContent = '✓ Check Out';
+                button.addEventListener('click', () => openCheckoutModal(v.id, v.name, v.entry_time));
+                actionCell.appendChild(button);
+                row.appendChild(actionCell);
+                tbody.appendChild(row);
+            });
         }
 
         function openCheckoutModal(visitorId, visitorName, entryTime) {

@@ -28,30 +28,95 @@
     <div class="container">
         <div class="tabs">
             <button class="tab-btn active" data-tab="overview" onclick="showTab('overview')">📊 Overview</button>
-            <button class="tab-btn" data-tab="active_visitors" onclick="showTab('active_visitors')">🟢 Active Visitors</button>
-            <button class="tab-btn" data-tab="history" onclick="showTab('history')">📜 History</button>
-            <button class="tab-btn" data-tab="appointment" onclick="showTab('appointment')">📅 New Booking</button>
-            <button class="tab-btn" data-tab="database" onclick="showTab('database')">📂 Database</button>
+            <button class="tab-btn" data-tab="active_visitors" onclick="showTab('active_visitors')">🟢 Active Visitors ({{ admin_stats.active_count }})</button>
+            <button class="tab-btn" data-tab="history" onclick="showTab('history')">📅 Bookings ({{ admin_stats.pending_bookings }})</button>
+            <button class="tab-btn" data-tab="appointment" onclick="showTab('appointment')">🗓️ New Booking</button>
+            <button class="tab-btn" data-tab="database" onclick="showTab('database')">📂 Reports & Database</button>
+            <button class="tab-btn" data-tab="access_list" onclick="showTab('access_list')">👥 Access List</button>
         </div>
 
+        <!-- OVERVIEW TAB -->
         <div id="overview" class="tab-content active">
             <div class="stat-grid">
-                <div class="stat-card" style="border-top-color: var(--success);">
-                    <h3>Active Visitors</h3>
-                    <p style="color: var(--success);">{{ active_visitors|length }}</p>
+                <div class="stat-card" style="border-left-color: var(--success);">
+                    <h3>Currently Inside</h3>
+                    <p style="color: var(--success);">{{ admin_stats.active_count }}</p>
                 </div>
-                <div class="stat-card" style="border-top-color: var(--warning);">
+                <div class="stat-card" style="border-left-color: var(--accent);">
+                    <h3>Today's Entries</h3>
+                    <p style="color: var(--accent);">{{ admin_stats.today_entries }}</p>
+                </div>
+                <div class="stat-card" style="border-left-color: var(--primary);">
+                    <h3>Today's Checkouts</h3>
+                    <p style="color: var(--primary);">{{ admin_stats.today_checkouts }}</p>
+                </div>
+                <div class="stat-card" style="border-left-color: var(--warning);">
                     <h3>Pending Bookings</h3>
-                    <p style="color: var(--warning);">{{ bookings|length }}</p>
+                    <p style="color: var(--warning);">{{ admin_stats.pending_bookings }}</p>
                 </div>
-                <div class="stat-card" style="border-top-color: var(--accent);">
-                    <h3>Total Entries</h3>
-                    <p style="color: var(--accent);">{{ visitors|length }}</p>
+                <div class="stat-card" style="border-left-color: {{ 'var(--danger)' if admin_stats.previous_day_open > 0 else '#94a3b8' }};">
+                    <h3>Previous-Day Open</h3>
+                    <p style="color: {{ 'var(--danger)' if admin_stats.previous_day_open > 0 else 'var(--text-dark)' }};">{{ admin_stats.previous_day_open }}</p>
+                </div>
+                <div class="stat-card" style="border-left-color: #0f172a;">
+                    <h3>All-Time Visits</h3>
+                    <p>{{ admin_stats.total_visits }}</p>
+                </div>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:1rem;">
+                <h3 style="margin:0; color:var(--primary);">Campus Analytics</h3>
+                <div class="period-toggle" role="group" aria-label="Analytics period">
+                    <button type="button" class="period-btn active" data-period="today" onclick="renderAnalytics('today')">Today</button>
+                    <button type="button" class="period-btn" data-period="week" onclick="renderAnalytics('week')">Last 7 Days</button>
+                    <button type="button" class="period-btn" data-period="all" onclick="renderAnalytics('all')">All Time</button>
+                </div>
+            </div>
+
+            <div class="mini-stat-strip">
+                <div class="mini-stat">
+                    <span>Period Visits</span>
+                    <strong id="an-total" style="color:var(--primary);">0</strong>
+                </div>
+                <div class="mini-stat">
+                    <span>Still Inside</span>
+                    <strong id="an-inside" style="color:var(--success);">0</strong>
+                </div>
+                <div class="mini-stat">
+                    <span>Vehicles Logged</span>
+                    <strong id="an-vehicles" style="color:var(--accent);">0</strong>
+                </div>
+                <div class="mini-stat">
+                    <span>Laptops Logged</span>
+                    <strong id="an-laptops" style="color:var(--warning);">0</strong>
+                </div>
+            </div>
+
+            <div class="analytics-grid">
+                <div class="analytics-card">
+                    <h4>Visits by Department</h4>
+                    <div id="chart-dept"></div>
+                </div>
+                <div class="analytics-card">
+                    <h4>Visitor Categories</h4>
+                    <div id="chart-category"></div>
+                </div>
+                <div class="analytics-card">
+                    <h4>Peak Entry Hours</h4>
+                    <div id="chart-hours"></div>
+                </div>
+                <div class="analytics-card">
+                    <h4>Top Hosts Visited</h4>
+                    <div id="chart-hosts"></div>
                 </div>
             </div>
 
             <div class="card">
-                <h3 style="margin-top:0; margin-bottom:1.5rem;">Recent Activity Log</h3>
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:1.25rem;">
+                    <h3 style="margin:0;">Recent Activity Log (Latest 50)</h3>
+                    <input type="text" id="overview-search" placeholder="Search name, mobile, host, vehicle..."
+                        oninput="filterOverviewTable()" style="max-width:320px; padding:9px 12px;">
+                </div>
                 <div class="table-container">
                     <table>
                         <thead>
@@ -59,28 +124,43 @@
                                 <th>Pass No</th>
                                 <th>Time</th>
                                 <th>Visitor</th>
+                                <th>Category / Assets</th>
                                 <th>Host</th>
                                 <th>Department</th>
+                                <th>Guard</th>
                                 <th>Photo</th>
                                 <th>Status</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody id="overview-tbody">
                             {% for row in visitors %}
-                            <tr>
-                                <td><strong>#{{ row.id }}</strong></td>
+                            <tr data-search="{{ (row.id ~ ' ' ~ row.name ~ ' ' ~ row.mobile ~ ' ' ~ row.company ~ ' ' ~ row.to_meet ~ ' ' ~ row.department ~ ' ' ~ row.vehicle_number)|lower }}">
+                                <td><strong>#{{ row.id[:8] }}</strong></td>
                                 <td>{{ row.date }} <span
                                         style="font-size:0.8rem; color:var(--text-light); display:block;">{{ row.in_time }}</span></td>
-                                <td><strong>{{ row.name }}</strong><br><span style="font-size:0.8rem;">{{ row.company or '' }}</span>
+                                <td><strong>{{ row.name }}</strong>
+                                    <span style="font-size:0.8rem; color:var(--text-light); display:block;">{{ row.mobile }}{% if row.company %} • {{ row.company }}{% endif %}</span>
+                                </td>
+                                <td>
+                                    <span class="badge badge-yellow">{{ row.designation }}</span>
+                                    <span style="font-size:0.78rem; color:var(--text-light); display:block; margin-top:3px;">
+                                        {% if row.vehicle_number and row.vehicle_number != '-' %}🚗 {{ row.vehicle_number }}{% endif %}
+                                        {% if row.laptop and row.laptop != '-' %} 💻 {{ row.laptop }}{% endif %}
+                                    </span>
                                 </td>
                                 <td>{{ row.to_meet }}</td>
                                 <td><span class="badge badge-blue">{{ row.department }}</span></td>
+                                <td style="font-size:0.8rem; color:var(--text-light);">{{ row.entered_by or '-' }}</td>
                                 <td>{% if row.photo_url %}<a href="{{ row.photo_url }}" target="_blank" rel="noopener">View</a>{% else %}—{% endif %}</td>
                                 <td>
                                     {% if row.out_time %} <span class="badge badge-red">OUT: {{ row.out_time }}</span>
                                     {% else %} <span class="badge badge-green">INSIDE</span> {% endif %}
                                 </td>
                             </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="9" style="text-align:center; padding:2rem;">No visitor records yet.</td>
+                            </tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -88,32 +168,69 @@
             </div>
         </div>
 
+        <!-- ACTIVE VISITORS TAB -->
         <div id="active_visitors" class="tab-content">
             <div class="card">
-                <h2 style="margin-top:0; color:var(--success);">On-Campus Visitors</h2>
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:1rem;">
+                    <h2 style="margin:0; color:var(--success);">On-Campus Visitors</h2>
+                    <button type="button" onclick="refreshAdminActiveVisitors()" class="btn-sm action-btn"
+                        style="width:auto; margin:0; padding:8px 15px;">🔄 Refresh</button>
+                </div>
+
+                <div class="filter-bar">
+                    <input type="text" id="active-search" placeholder="Search name, mobile, vehicle, host..."
+                        oninput="renderAdminActiveVisitors()">
+                    <select id="active-dept-filter" onchange="renderAdminActiveVisitors()" style="max-width:210px;">
+                        <option value="">All Departments</option>
+                        {% for dept in department_options %}
+                        <option value="{{ dept }}">{{ dept }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
                 <div class="table-container">
                     <table>
                         <thead>
                             <tr>
                                 <th>In Time</th>
                                 <th>Visitor Details</th>
+                                <th>Vehicle / Category</th>
                                 <th>Meeting</th>
+                                <th>Duration</th>
                                 <th>Photo</th>
+                                <th>Action</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody id="admin-active-tbody">
                             {% for row in active_visitors %}
                             <tr>
-                                <td style="font-weight:600;">{{ row.in_time }}</td>
-                                <td>{{ row.name }}<br><span style="font-size:0.85rem; color:var(--text-light);">{{ row.mobile }}
-                                        • {{ row.company or '' }}</span></td>
-                                <td>{{ row.to_meet }} ({{ row.department }})</td>
+                                <td style="font-weight:600;">{{ row.in_time }}
+                                    <span style="display:block; font-size:0.78rem; color:var(--text-light);">{{ row.date }}</span>
+                                </td>
+                                <td><strong>{{ row.name }}</strong>
+                                    <span style="display:block; font-size:0.82rem; color:var(--text-light);">{{ row.mobile }}{% if row.company %} • {{ row.company }}{% endif %}</span>
+                                </td>
+                                <td>{{ row.designation }}
+                                    <span style="display:block; font-size:0.8rem; color:var(--text-light);">{{ row.vehicle_number }}</span>
+                                </td>
+                                <td>{{ row.to_meet }} <span class="badge badge-blue">{{ row.department }}</span></td>
+                                <td>
+                                    <span class="badge {{ 'badge-red' if row.is_previous_day else 'badge-green' }}">
+                                        {{ row.duration or 'Active' }}{% if row.is_previous_day %} • Prev Day{% endif %}
+                                    </span>
+                                </td>
                                 <td>{% if row.photo_url %}<a href="{{ row.photo_url }}" target="_blank" rel="noopener">View</a>{% else %}—{% endif %}</td>
+                                <td>
+                                    <button type="button" class="btn-sm action-btn red"
+                                        style="width:auto; margin:0; padding:6px 10px;"
+                                        onclick="openAdminCheckoutModal('{{ row.id }}', '{{ row.name|e }}', '{{ row.in_time|e }}')">
+                                        ✓ Check Out
+                                    </button>
+                                </td>
                             </tr>
                             {% else %}
                             <tr>
-                                <td colspan="4" style="text-align:center; padding:2rem;">No visitors currently inside.
-                                </td>
+                                <td colspan="7" style="text-align:center; padding:2rem;">No visitors currently inside.</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -122,35 +239,95 @@
             </div>
         </div>
 
+        <!-- BOOKINGS TAB -->
         <div id="history" class="tab-content">
             <div class="card">
-                <h2 style="margin-top:0;">Past Bookings</h2>
+                <h2 style="margin-top:0; color:var(--warning);">Pending Pre-Bookings ({{ bookings|length }})</h2>
                 <div class="table-container">
                     <table>
                         <thead>
                             <tr>
-                                <th>Date & Time</th>
+                                <th>Booked Time</th>
                                 <th>Visitor</th>
-                                <th>Host</th>
-                                <th>Status</th>
+                                <th>Org / Vehicle</th>
+                                <th>Purpose</th>
+                                <th>Host / Dept</th>
+                                <th>Action</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {% for row in past_bookings %}
+                            {% for row in bookings %}
                             <tr>
                                 <td>{{ row.booking_time.strftime('%d-%m-%Y') if row.booking_time else '' }}
                                     <span style="font-size:0.8rem; color:var(--text-light); display:block;">
                                         {{ row.booking_time.strftime('%I:%M %p') if row.booking_time else '' }}
                                     </span>
                                 </td>
-                                <td>{{ row.visitor_name }}</td>
-                                <td>{{ row.host_name }}</td>
-                                <td><span class="badge badge-{{ 'green' if row.status == 'Arrived' else 'red' }}">{{ row.status
-                                        }}</span></td>
+                                <td><strong>{{ row.visitor_name }}</strong>
+                                    <span style="font-size:0.8rem; color:var(--text-light); display:block;">{{ row.visitor_mobile }}</span>
+                                </td>
+                                <td>{{ row.company or '-' }}
+                                    <span style="font-size:0.8rem; color:var(--text-light); display:block;">{{ row.vehicle_number or '-' }}</span>
+                                </td>
+                                <td>{{ row.purpose }}</td>
+                                <td>{{ row.host_name }} <span class="badge badge-blue">{{ row.host_department }}</span></td>
+                                <td>
+                                    <button type="button" class="btn-sm action-btn red"
+                                        style="width:auto; margin:0; padding:5px 10px;"
+                                        onclick="cancelAdminBooking('{{ row.id }}', '{{ row.visitor_name|e }}')">
+                                        ✖ Cancel
+                                    </button>
+                                </td>
                             </tr>
                             {% else %}
                             <tr>
-                                <td colspan="4" style="text-align:center;">No history found.</td>
+                                <td colspan="6" style="text-align:center; padding:1.5rem;">No pending bookings.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:1rem;">
+                    <h2 style="margin:0;">Booking History</h2>
+                    <input type="text" id="booking-history-search" placeholder="Search visitor, mobile, host..."
+                        oninput="filterBookingHistory()" style="max-width:300px; padding:9px 12px;">
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date & Time</th>
+                                <th>Visitor</th>
+                                <th>Org / Vehicle</th>
+                                <th>Purpose</th>
+                                <th>Host</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="booking-history-tbody">
+                            {% for row in past_bookings %}
+                            <tr data-search="{{ (row.visitor_name ~ ' ' ~ row.visitor_mobile ~ ' ' ~ row.host_name ~ ' ' ~ row.host_department ~ ' ' ~ row.status)|lower }}">
+                                <td>{{ row.booking_time.strftime('%d-%m-%Y') if row.booking_time else '' }}
+                                    <span style="font-size:0.8rem; color:var(--text-light); display:block;">
+                                        {{ row.booking_time.strftime('%I:%M %p') if row.booking_time else '' }}
+                                    </span>
+                                </td>
+                                <td><strong>{{ row.visitor_name }}</strong>
+                                    <span style="font-size:0.8rem; color:var(--text-light); display:block;">{{ row.visitor_mobile }}</span>
+                                </td>
+                                <td>{{ row.company or '-' }}
+                                    <span style="font-size:0.8rem; color:var(--text-light); display:block;">{{ row.vehicle_number or '-' }}</span>
+                                </td>
+                                <td>{{ row.purpose }}</td>
+                                <td>{{ row.host_name }} <span class="badge badge-blue">{{ row.host_department }}</span></td>
+                                <td><span class="badge badge-{{ 'green' if row.status == 'Arrived' else 'red' }}">{{ row.status }}</span></td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="6" style="text-align:center;">No history found.</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -159,6 +336,7 @@
             </div>
         </div>
 
+        <!-- NEW BOOKING TAB -->
         <div id="appointment" class="tab-content">
             <div class="card" style="max-width:800px; margin:0 auto;">
                 <h2
@@ -190,7 +368,7 @@
                                 <label>Vehicle Number</label>
                                 <input type="text" id="v_vehicle" placeholder="TN XX ...">
                             </div>
-                            <div>   
+                            <div>
                                 <label>Purpose</label>
                                 <select id="v_purpose">
                                     <option value="Official Visit">Official Visit</option>
@@ -225,34 +403,76 @@
             </div>
         </div>
 
+        <!-- DATABASE & REPORTS TAB -->
         <div id="database" class="tab-content">
             <div class="card">
-                     <h3 style="margin-top:0; color:var(--primary);">📅 Export Visitor Reports</h3>
-                     <p style="font-size: 0.9rem; color: var(--text-light); margin-bottom: 1.5rem;">
-                         Select a date range to filter the dashboard view or download an Excel-compatible CSV file.
-                     </p>
-                    <div class="row">
-                       <div>
-                          <label>From Date</label>
-                          <input type="date" id="filter_from">
-                        </div>
-                   <div>
-                       <label>To Date</label>
-                       <input type="date" id="filter_to">
+                <h3 style="margin-top:0; color:var(--primary);">📅 Filter & Export Visitor Reports</h3>
+                <p style="font-size: 0.9rem; color: var(--text-light); margin-bottom: 1.5rem;">
+                    Filter records by date range, department, category, status, or keyword, then inspect online or export CSV.
+                </p>
+                <div class="row">
+                    <div>
+                        <label>From Date</label>
+                        <input type="date" id="filter_from">
                     </div>
-               </div>
-                <div style="display: flex; gap: 10px; margin-top: 1.5rem;">
-                  <button class="action-btn" onclick="getFilteredData()" style="margin-top:0; flex: 1;">🔍 Filter View</button>
-                   <button class="action-btn" onclick="downloadExcel()" style="margin-top:0; background: var(--success); flex: 1;">📥 Download Excel</button>
-               </div>
-           </div>
+                    <div>
+                        <label>To Date</label>
+                        <input type="date" id="filter_to">
+                    </div>
+                </div>
+                <div class="row" style="margin-top:1rem;">
+                    <div>
+                        <label>Department</label>
+                        <select id="filter_dept">
+                            <option value="">All Departments</option>
+                            {% for dept in department_options %}
+                            <option value="{{ dept }}">{{ dept }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label>Visitor Category</label>
+                        <select id="filter_designation">
+                            <option value="">All Categories</option>
+                            {% for desig in designation_options %}
+                            <option value="{{ desig }}">{{ desig }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row" style="margin-top:1rem;">
+                    <div>
+                        <label>Campus Status</label>
+                        <select id="filter_status">
+                            <option value="">All Statuses</option>
+                            <option value="inside">Currently Inside</option>
+                            <option value="out">Checked Out</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>Search Keyword</label>
+                        <input type="text" id="filter_query" placeholder="Name, mobile, host, vehicle...">
+                    </div>
+                </div>
+                <div style="display: flex; flex-wrap:wrap; gap: 10px; margin-top: 1.5rem;">
+                    <button type="button" class="action-btn" onclick="getFilteredData()" style="margin-top:0; flex: 1;">🔍 Filter View</button>
+                    <button type="button" class="action-btn" onclick="downloadExcel()" style="margin-top:0; background: var(--success); flex: 1;">📥 Download CSV</button>
+                </div>
+            </div>
 
-            <!-- Filtered Results Section -->
             <div id="filtered_results" class="card" style="display: none;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
                     <h3 style="margin: 0; color: var(--primary);">📊 Filtered Results</h3>
-                    <button onclick="clearFilter()" style="padding: 0.5rem 1rem; background: var(--danger); color: white; border: none; border-radius: 6px; cursor: pointer;">✖ Clear</button>
+                    <button type="button" onclick="clearFilter()" style="padding: 0.5rem 1rem; background: var(--danger); color: white; border: none; border-radius: 6px; cursor: pointer;">✖ Clear</button>
                 </div>
+
+                <div class="mini-stat-strip" style="margin-bottom:1rem;">
+                    <div class="mini-stat"><span>Matched</span><strong id="rep-total">0</strong></div>
+                    <div class="mini-stat"><span>Still Inside</span><strong id="rep-inside" style="color:var(--success);">0</strong></div>
+                    <div class="mini-stat"><span>Vehicles</span><strong id="rep-vehicles" style="color:var(--accent);">0</strong></div>
+                    <div class="mini-stat"><span>Laptops</span><strong id="rep-laptops" style="color:var(--warning);">0</strong></div>
+                </div>
+
                 <div class="table-container">
                     <table>
                         <thead>
@@ -266,24 +486,388 @@
                                 <th>Status</th>
                             </tr>
                         </thead>
-                        <tbody id="filtered_tbody">
+                        <tbody id="filtered_tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ACCESS LIST TAB -->
+        <div id="access_list" class="tab-content">
+            <div class="mini-stat-strip">
+                <div class="mini-stat">
+                    <span>Admins</span>
+                    <strong style="color:var(--primary);">{{ access_users|selectattr('role', 'equalto', 'Admin')|list|length }}</strong>
+                </div>
+                <div class="mini-stat">
+                    <span>Security</span>
+                    <strong style="color:var(--warning);">{{ access_users|selectattr('role', 'equalto', 'Security')|list|length }}</strong>
+                </div>
+                <div class="mini-stat">
+                    <span>Faculty</span>
+                    <strong style="color:var(--success);">{{ access_users|selectattr('role', 'equalto', 'Faculty')|list|length }}</strong>
+                </div>
+                <div class="mini-stat">
+                    <span>Total Accounts</span>
+                    <strong>{{ access_users|length }}</strong>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:1rem;">
+                    <div>
+                        <h2 style="margin:0; color:var(--primary);">👥 Authorized Portal Users</h2>
+                        <p style="margin:4px 0 0; font-size:0.85rem; color:var(--text-light);">Read-only view from the <code>Access</code> Google Sheet.</p>
+                    </div>
+                    <input type="text" id="access-search" placeholder="Search email, name, role..."
+                        oninput="filterAccessTable()" style="max-width:280px; padding:9px 12px;">
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Role</th>
+                                <th>Department</th>
+                            </tr>
+                        </thead>
+                        <tbody id="access-tbody">
+                            {% for user in access_users %}
+                            <tr data-search="{{ (user.name ~ ' ' ~ user.email ~ ' ' ~ user.role ~ ' ' ~ user.department)|lower }}">
+                                <td><strong>{{ user.name }}</strong></td>
+                                <td>{{ user.email }}</td>
+                                <td>
+                                    <span class="badge {{ 'badge-blue' if user.role == 'Admin' else ('badge-yellow' if user.role == 'Security' else 'badge-green') }}">
+                                        {{ user.role }}
+                                    </span>
+                                </td>
+                                <td>{{ user.department }}</td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="4" style="text-align:center; padding:1.5rem;">No access entries found.</td>
+                            </tr>
+                            {% endfor %}
                         </tbody>
                     </table>
                 </div>
             </div>
-
         </div>
+    </div>
 
-
+    <!-- Admin Checkout Modal -->
+    <div id="admin-checkout-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:1000; align-items:center; justify-content:center;">
+        <div style="background:white; border-radius:12px; max-width:460px; width:90%; box-shadow:0 10px 25px rgba(0,0,0,0.3); overflow:hidden;">
+            <div style="background:linear-gradient(135deg, #003366 0%, #2563eb 100%); padding:18px 20px; color:white;">
+                <h3 style="margin:0; font-size:1.2rem;">🚪 Admin Visitor Checkout</h3>
+            </div>
+            <div style="padding:20px;">
+                <p style="margin-top:0;">Visitor: <strong id="admin-modal-name"></strong></p>
+                <p style="font-size:0.9rem; color:var(--text-light);">Entry Time: <strong id="admin-modal-entry"></strong></p>
+                <div style="margin:15px 0;">
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                        <input type="radio" name="admin-time-opt" id="admin-opt-now" value="current" checked style="width:auto;">
+                        <span>Use Current Time (<span id="admin-now-display"></span>)</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:10px;">
+                        <input type="radio" name="admin-time-opt" id="admin-opt-custom" value="custom" style="width:auto;">
+                        <span>Specify Exit Time (24h HH:MM)</span>
+                    </label>
+                    <input type="time" id="admin-custom-time" disabled style="margin-top:8px;">
+                </div>
+                <div style="display:flex; gap:10px; margin-top:18px;">
+                    <button type="button" onclick="closeAdminCheckoutModal()" class="action-btn" style="margin:0; background:#e2e8f0; color:#1e293b;">Cancel</button>
+                    <button type="button" onclick="confirmAdminCheckout()" class="action-btn" style="margin:0; background:var(--success);">✓ Confirm Checkout</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
+        const ANALYTICS_DATA = {{ analytics|tojson }};
+        let activeVisitorsCache = {{ active_visitors|tojson }};
+        let adminCheckoutVisitorId = null;
+
         function showTab(id) {
             document.querySelectorAll('.tab-content').forEach(d => d.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById(id).classList.add('active');
             const activeBtn = document.querySelector(`.tab-btn[data-tab="${id}"]`);
             if (activeBtn) activeBtn.classList.add('active');
+        }
+
+        function renderBarChart(containerId, items, emptyText) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            container.innerHTML = '';
+            if (!items || items.length === 0) {
+                const empty = document.createElement('p');
+                empty.style.cssText = 'margin:0; font-size:0.85rem; color:var(--text-light);';
+                empty.textContent = emptyText;
+                container.appendChild(empty);
+                return;
+            }
+            const maxVal = Math.max(...items.map(i => i[1]), 1);
+            items.slice(0, 6).forEach(([label, count]) => {
+                const row = document.createElement('div');
+                row.className = 'bar-row';
+
+                const meta = document.createElement('div');
+                meta.className = 'bar-meta';
+                const lbl = document.createElement('span');
+                lbl.textContent = label;
+                const val = document.createElement('strong');
+                val.textContent = count;
+                meta.appendChild(lbl);
+                meta.appendChild(val);
+
+                const track = document.createElement('div');
+                track.className = 'bar-track';
+                const fill = document.createElement('div');
+                fill.className = 'bar-fill';
+                fill.style.width = `${Math.max(6, Math.round((count / maxVal) * 100))}%`;
+                track.appendChild(fill);
+
+                row.appendChild(meta);
+                row.appendChild(track);
+                container.appendChild(row);
+            });
+        }
+
+        function renderAnalytics(period) {
+            document.querySelectorAll('.period-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.period === period);
+            });
+            const data = ANALYTICS_DATA[period] || { total: 0, inside: 0, vehicles: 0, laptops: 0 };
+            document.getElementById('an-total').textContent = data.total || 0;
+            document.getElementById('an-inside').textContent = data.inside || 0;
+            document.getElementById('an-vehicles').textContent = data.vehicles || 0;
+            document.getElementById('an-laptops').textContent = data.laptops || 0;
+            renderBarChart('chart-dept', data.by_department, 'No department visits in this period.');
+            renderBarChart('chart-category', data.by_category, 'No category data in this period.');
+            renderBarChart('chart-hours', data.by_hour, 'No check-ins in this period.');
+            renderBarChart('chart-hosts', data.top_hosts, 'No host visits in this period.');
+        }
+
+        function filterTableRows(tbodyId, query) {
+            const q = (query || '').trim().toLowerCase();
+            const rows = document.querySelectorAll(`#${tbodyId} tr[data-search]`);
+            rows.forEach(tr => {
+                tr.style.display = (!q || tr.dataset.search.includes(q)) ? '' : 'none';
+            });
+        }
+
+        function filterOverviewTable() {
+            filterTableRows('overview-tbody', document.getElementById('overview-search').value);
+        }
+
+        function filterBookingHistory() {
+            filterTableRows('booking-history-tbody', document.getElementById('booking-history-search').value);
+        }
+
+        function filterAccessTable() {
+            filterTableRows('access-tbody', document.getElementById('access-search').value);
+        }
+
+        async function refreshAdminActiveVisitors() {
+            const tbody = document.getElementById('admin-active-tbody');
+            tbody.innerHTML = "<tr><td colspan='7' style='text-align:center; padding:1.5rem;'>Refreshing...</td></tr>";
+            try {
+                const res = await fetch('/api/get_active_visitors');
+                const data = await res.json();
+                if (!res.ok || !Array.isArray(data)) {
+                    throw new Error(data.message || 'Could not load active visitors.');
+                }
+                activeVisitorsCache = data.map(v => ({
+                    id: v.id,
+                    date: v.date,
+                    in_time: v.entry_time,
+                    mobile: v.mobile,
+                    name: v.name,
+                    designation: 'Visitor',
+                    company: v.company,
+                    vehicle_number: v.vehicle_number || '-',
+                    to_meet: v.to_meet,
+                    department: v.department,
+                    duration: v.duration || '',
+                    is_previous_day: v.is_previous_day,
+                    photo_url: v.photo_url,
+                }));
+                renderAdminActiveVisitors();
+            } catch (err) {
+                tbody.innerHTML = "<tr><td colspan='7' style='text-align:center; color:var(--danger);'>Error loading active visitors.</td></tr>";
+            }
+        }
+
+        function renderAdminActiveVisitors() {
+            const tbody = document.getElementById('admin-active-tbody');
+            const query = (document.getElementById('active-search')?.value || '').trim().toLowerCase();
+            const dept = (document.getElementById('active-dept-filter')?.value || '').trim().toLowerCase();
+
+            const filtered = activeVisitorsCache.filter(v => {
+                if (dept && (v.department || '').toLowerCase() !== dept) return false;
+                if (query) {
+                    const hay = `${v.name || ''} ${v.mobile || ''} ${v.company || ''} ${v.vehicle_number || ''} ${v.to_meet || ''}`.toLowerCase();
+                    if (!hay.includes(query)) return false;
+                }
+                return true;
+            });
+
+            tbody.innerHTML = '';
+            if (filtered.length === 0) {
+                tbody.innerHTML = "<tr><td colspan='7' style='text-align:center; padding:2rem;'>No matching active visitors inside.</td></tr>";
+                return;
+            }
+
+            filtered.forEach(row => {
+                const tr = document.createElement('tr');
+
+                const timeTd = document.createElement('td');
+                timeTd.style.fontWeight = '600';
+                timeTd.textContent = row.in_time || '';
+                const dateSub = document.createElement('span');
+                dateSub.style.cssText = 'display:block; font-size:0.78rem; color:var(--text-light);';
+                dateSub.textContent = row.date || '';
+                timeTd.appendChild(dateSub);
+                tr.appendChild(timeTd);
+
+                const visTd = document.createElement('td');
+                const visName = document.createElement('strong');
+                visName.textContent = row.name || '';
+                visTd.appendChild(visName);
+                const visSub = document.createElement('span');
+                visSub.style.cssText = 'display:block; font-size:0.82rem; color:var(--text-light);';
+                visSub.textContent = [row.mobile, row.company && row.company !== '-' ? row.company : ''].filter(Boolean).join(' • ');
+                visTd.appendChild(visSub);
+                tr.appendChild(visTd);
+
+                const catTd = document.createElement('td');
+                catTd.textContent = row.designation || 'Visitor';
+                const vehSub = document.createElement('span');
+                vehSub.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
+                vehSub.textContent = row.vehicle_number || '-';
+                catTd.appendChild(vehSub);
+                tr.appendChild(catTd);
+
+                const meetTd = document.createElement('td');
+                meetTd.append(`${row.to_meet || ''} `);
+                const deptBadge = document.createElement('span');
+                deptBadge.className = 'badge badge-blue';
+                deptBadge.textContent = row.department || '';
+                meetTd.appendChild(deptBadge);
+                tr.appendChild(meetTd);
+
+                const durTd = document.createElement('td');
+                const durBadge = document.createElement('span');
+                durBadge.className = `badge ${row.is_previous_day ? 'badge-red' : 'badge-green'}`;
+                durBadge.textContent = (row.duration || 'Active') + (row.is_previous_day ? ' • Prev Day' : '');
+                durTd.appendChild(durBadge);
+                tr.appendChild(durTd);
+
+                const photoTd = document.createElement('td');
+                if (row.photo_url) {
+                    const a = document.createElement('a');
+                    a.href = row.photo_url;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.textContent = 'View';
+                    photoTd.appendChild(a);
+                } else {
+                    photoTd.textContent = '—';
+                }
+                tr.appendChild(photoTd);
+
+                const actTd = document.createElement('td');
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn-sm action-btn red';
+                btn.style.cssText = 'width:auto; margin:0; padding:6px 10px;';
+                btn.textContent = '✓ Check Out';
+                btn.addEventListener('click', () => openAdminCheckoutModal(row.id, row.name, row.in_time));
+                actTd.appendChild(btn);
+                tr.appendChild(actTd);
+
+                tbody.appendChild(tr);
+            });
+        }
+
+        function openAdminCheckoutModal(visitorId, visitorName, entryTime) {
+            adminCheckoutVisitorId = visitorId;
+            document.getElementById('admin-modal-name').textContent = visitorName || '';
+            document.getElementById('admin-modal-entry').textContent = entryTime || '';
+            document.getElementById('admin-now-display').textContent = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+            document.getElementById('admin-opt-now').checked = true;
+            const customInput = document.getElementById('admin-custom-time');
+            customInput.value = '';
+            customInput.disabled = true;
+            document.getElementById('admin-checkout-modal').style.display = 'flex';
+        }
+
+        function closeAdminCheckoutModal() {
+            document.getElementById('admin-checkout-modal').style.display = 'none';
+            adminCheckoutVisitorId = null;
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderAnalytics('today');
+            document.getElementById('admin-opt-now')?.addEventListener('change', () => {
+                document.getElementById('admin-custom-time').disabled = true;
+            });
+            document.getElementById('admin-opt-custom')?.addEventListener('change', () => {
+                const input = document.getElementById('admin-custom-time');
+                input.disabled = false;
+                input.focus();
+            });
+        });
+
+        async function confirmAdminCheckout() {
+            if (!adminCheckoutVisitorId) return;
+            const useCustom = document.getElementById('admin-opt-custom').checked;
+            let customTime = null;
+            if (useCustom) {
+                customTime = document.getElementById('admin-custom-time').value;
+                if (!customTime) {
+                    alert('Please choose an exit time.');
+                    return;
+                }
+            }
+            try {
+                const res = await fetch('/api/checkout_visitor', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ visitor_id: adminCheckoutVisitorId, custom_time: customTime })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    closeAdminCheckoutModal();
+                    activeVisitorsCache = activeVisitorsCache.filter(v => v.id !== adminCheckoutVisitorId);
+                    refreshAdminActiveVisitors();
+                } else {
+                    alert(data.message || 'Could not check out visitor.');
+                }
+            } catch (e) {
+                alert('Network error during checkout.');
+            }
+        }
+
+        async function cancelAdminBooking(bookingId, visitorName) {
+            if (!confirm(`Cancel pending booking for ${visitorName || 'this visitor'}?`)) return;
+            try {
+                const res = await fetch('/api/bookings/cancel', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ booking_id: bookingId })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    location.reload();
+                } else {
+                    alert(data.message || 'Could not cancel booking.');
+                }
+            } catch (e) {
+                alert('Network error cancelling booking.');
+            }
         }
 
         async function checkVisitor() {
@@ -362,31 +946,46 @@
                 btn.disabled = false;
             }
         }
-         async function getFilteredData() {
-            const from = document.getElementById('filter_from').value;
-            const to = document.getElementById('filter_to').value;
-    
-            if(!from || !to) { alert("Please select both dates."); return; }
-            if(from > to) { alert("From Date cannot be after To Date."); return; }
+
+        function getReportFilterPayload() {
+            return {
+                from: document.getElementById('filter_from').value,
+                to: document.getElementById('filter_to').value,
+                department: document.getElementById('filter_dept').value,
+                designation: document.getElementById('filter_designation').value,
+                status: document.getElementById('filter_status').value,
+                q: document.getElementById('filter_query').value.trim(),
+            };
+        }
+
+        async function getFilteredData() {
+            const payload = getReportFilterPayload();
+            if (!payload.from || !payload.to) { alert("Please select both dates."); return; }
+            if (payload.from > payload.to) { alert("From Date cannot be after To Date."); return; }
 
             try {
                 const res = await fetch('/api/admin/filter_data', {
                     method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ from, to })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
                 });
                 const result = await res.json();
-        
-                if(res.ok && result.status === 'success') {
-                    // Show the filtered results section
+
+                if (res.ok && result.status === 'success') {
                     const filteredSection = document.getElementById('filtered_results');
                     filteredSection.style.display = 'block';
-                    
+
+                    const summary = result.summary || {};
+                    document.getElementById('rep-total').textContent = summary.total ?? result.data.length;
+                    document.getElementById('rep-inside').textContent = summary.inside ?? 0;
+                    document.getElementById('rep-vehicles').textContent = summary.vehicles ?? 0;
+                    document.getElementById('rep-laptops').textContent = summary.laptops ?? 0;
+
                     const tbody = document.getElementById('filtered_tbody');
-                    tbody.innerHTML = ""; 
-            
+                    tbody.innerHTML = "";
+
                     if (result.data.length === 0) {
-                        tbody.innerHTML = "<tr><td colspan='7' style='text-align:center;'>No records found for this range.</td></tr>";
+                        tbody.innerHTML = "<tr><td colspan='7' style='text-align:center;'>No records found for this filter.</td></tr>";
                         return;
                     }
 
@@ -394,7 +993,7 @@
                         const tableRow = document.createElement('tr');
                         const passCell = document.createElement('td');
                         const passNumber = document.createElement('strong');
-                        passNumber.textContent = `#${row[12] || '---'}`;
+                        passNumber.textContent = `#${(row[12] || '---').slice(0, 8)}`;
                         passCell.appendChild(passNumber);
 
                         const timeCell = document.createElement('td');
@@ -411,7 +1010,7 @@
                         visitorCell.appendChild(document.createElement('br'));
                         const company = document.createElement('span');
                         company.style.fontSize = '0.8rem';
-                        company.textContent = row[5] || '';
+                        company.textContent = [row[2], row[5]].filter(Boolean).join(' • ');
                         visitorCell.appendChild(company);
 
                         const hostCell = document.createElement('td');
@@ -444,8 +1043,7 @@
                             .forEach(cell => tableRow.appendChild(cell));
                         tbody.appendChild(tableRow);
                     });
-                    
-                    // Scroll to filtered results
+
                     filteredSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 } else {
                     alert(result.message || "Could not filter visitor records.");
@@ -455,25 +1053,31 @@
             }
         }
 
-function clearFilter() {
-    document.getElementById('filtered_results').style.display = 'none';
-    document.getElementById('filter_from').value = '';
-    document.getElementById('filter_to').value = '';
-}
+        function clearFilter() {
+            document.getElementById('filtered_results').style.display = 'none';
+            document.getElementById('filter_from').value = '';
+            document.getElementById('filter_to').value = '';
+            document.getElementById('filter_dept').value = '';
+            document.getElementById('filter_designation').value = '';
+            document.getElementById('filter_status').value = '';
+            document.getElementById('filter_query').value = '';
+        }
 
-function downloadExcel() {
-    const from = document.getElementById('filter_from').value;
-    const to = document.getElementById('filter_to').value;
-    if(!from || !to) { alert("Please select both dates."); return; }
-    if(from > to) { alert("From Date cannot be after To Date."); return; }
-    
-    // This triggers the browser's download manager
-    window.location.href = `/api/admin/download_report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
-}
+        function downloadExcel() {
+            const p = getReportFilterPayload();
+            if (!p.from || !p.to) { alert("Please select both dates."); return; }
+            if (p.from > p.to) { alert("From Date cannot be after To Date."); return; }
 
-
-
-
+            const params = new URLSearchParams({
+                from: p.from,
+                to: p.to,
+                department: p.department,
+                designation: p.designation,
+                status: p.status,
+                q: p.q,
+            });
+            window.location.href = `/api/admin/download_report?${params.toString()}`;
+        }
     </script>
     <div style="position: fixed; bottom: 10px; right: 15px; color: rgba(0, 0, 0, 0.3); font-size: 12px; font-family: sans-serif; font-weight: 600; pointer-events: none; z-index: 9999;">
         Designed and Developed by Keethapriyan MR and Alan S at HIVE
