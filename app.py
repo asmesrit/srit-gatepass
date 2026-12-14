@@ -262,6 +262,55 @@ def index():
         missing_firebase_config=missing_firebase_config,
     )
 
+
+@app.route('/api/health', methods=['GET'])
+def api_health():
+    """Return non-sensitive readiness checks for Firebase and Google Sheets."""
+    firebase_web_keys = (
+        "FIREBASE_API_KEY",
+        "FIREBASE_AUTH_DOMAIN",
+        "FIREBASE_PROJECT_ID",
+        "FIREBASE_APP_ID",
+    )
+    checks = {
+        "firebase_web": all(bool(os.getenv(k, "").strip()) for k in firebase_web_keys),
+        "firebase_admin": False,
+        "access_sheet": False,
+    }
+    errors = {}
+    try:
+        _firebase_admin_auth()
+        checks["firebase_admin"] = True
+    except (
+        FirebaseConfigurationError,
+        FileNotFoundError,
+        ValueError,
+        firebase_exceptions.FirebaseError,
+        GoogleAuthError,
+    ) as error:
+        logger.exception("Health check: Firebase Admin failed")
+        errors["firebase_admin"] = type(error).__name__
+
+    try:
+        get_sheets_store().get_records("Access")
+        checks["access_sheet"] = True
+    except (
+        SheetsConfigurationError,
+        GSpreadException,
+        GoogleAuthError,
+        RequestException,
+        HttpError,
+    ) as error:
+        logger.exception("Health check: Access sheet lookup failed")
+        errors["access_sheet"] = type(error).__name__
+
+    all_ok = all(checks.values())
+    return jsonify({
+        "status": "ok" if all_ok else "degraded",
+        "checks": checks,
+        "errors": errors,
+    }), (200 if all_ok else 503)
+
 @app.route('/api/login', methods=['POST'])
 def api_login():
     data = request.get_json(silent=True) or {}

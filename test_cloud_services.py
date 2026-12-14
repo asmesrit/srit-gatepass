@@ -373,6 +373,64 @@ class VercelAndBugfixTests(unittest.TestCase):
         self.assertIn(b'href="/api/photo/v1"', response.data)
         self.assertEqual(response.data.count(b"</body>"), 1)
 
+    def test_health_endpoint_reports_non_sensitive_component_status(self):
+        client = app_module.app.test_client()
+        fake_store = Mock()
+        fake_store.get_records.return_value = [{"email": "a@b.com", "role": "Faculty"}]
+        env = {
+            "FIREBASE_API_KEY": "k",
+            "FIREBASE_AUTH_DOMAIN": "d",
+            "FIREBASE_PROJECT_ID": "p",
+            "FIREBASE_APP_ID": "a",
+        }
+        with patch.dict(os.environ, env):
+            with patch.object(app_module, "_firebase_admin_auth", return_value=Mock()):
+                with patch.object(app_module, "get_sheets_store", return_value=fake_store):
+                    resp = client.get("/api/health")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json()["status"], "ok")
+
+        with patch.dict(os.environ, env):
+            with patch.object(
+                app_module,
+                "_firebase_admin_auth",
+                side_effect=app_module.FirebaseConfigurationError("missing"),
+            ):
+                with patch.object(
+                    app_module,
+                    "get_sheets_store",
+                    side_effect=SheetsConfigurationError("missing"),
+                ):
+                    resp = client.get("/api/health")
+        self.assertEqual(resp.status_code, 503)
+        body = resp.get_json()
+        self.assertEqual(body["status"], "degraded")
+        self.assertEqual(body["errors"]["firebase_admin"], "FirebaseConfigurationError")
+        self.assertEqual(body["errors"]["access_sheet"], "SheetsConfigurationError")
+
+    def test_json_credentials_handle_quoted_and_multiline_pasted_json(self):
+        import json as _json
+        store = SheetsStore()
+        client = Mock()
+        raw_multiline = (
+            '\'{"type": "service_account", "project_id": "p1",\n'
+            '"private_key": "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n",\n'
+            '"client_email": "svc@p1.iam.gserviceaccount.com"}\''
+        )
+        with patch.dict(
+            os.environ,
+            {
+                "GOOGLE_SERVICE_ACCOUNT_JSON": raw_multiline,
+                "GOOGLE_ACCESS_SHEET_ID": "access-id",
+            },
+            clear=False,
+        ):
+            with patch(
+                "sheets_store.gspread.service_account_from_dict", return_value=client
+            ) as from_dict:
+                store._open_spreadsheet("Access")
+        self.assertEqual(from_dict.call_args.args[0]["project_id"], "p1")
+
 
 class DrivePhotoStorageTests(unittest.TestCase):
     def test_visitor_entry_uploads_photo_and_stores_drive_reference(self):

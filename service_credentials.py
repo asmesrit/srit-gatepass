@@ -7,9 +7,11 @@ import os
 def _parse_service_account_json(raw_value, env_name, error_cls):
     """Parse a raw JSON or base64-encoded JSON service account payload."""
     text = raw_value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        text = text[1:-1].strip()
     if text.startswith("{"):
         try:
-            parsed = json.loads(text)
+            parsed = json.loads(text, strict=False)
         except json.JSONDecodeError as error:
             raise error_cls(
                 f"{env_name} does not contain valid JSON service-account credentials."
@@ -17,7 +19,7 @@ def _parse_service_account_json(raw_value, env_name, error_cls):
     else:
         try:
             decoded = base64.b64decode(text, validate=True).decode("utf-8")
-            parsed = json.loads(decoded)
+            parsed = json.loads(decoded, strict=False)
         except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as error:
             raise error_cls(
                 f"{env_name} must be valid JSON or base64-encoded JSON."
