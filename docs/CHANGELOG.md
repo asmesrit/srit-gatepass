@@ -1,5 +1,11 @@
 # Changelog
 
+## Nightly backup
+
+- A program on the server PC saves visits, bookings, staff and visitor photos every
+  night at 11:59 PM, next to the Outpass backup. See `SERVER_PC_BACKUP_SETUP.md`.
+- The admin has a Backup page, and sees a warning when a night is missed.
+
 ## Moved to Firebase
 
 - Staff, visitors, bookings and photos are kept in Firestore instead of Google

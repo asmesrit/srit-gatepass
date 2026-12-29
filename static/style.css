@@ -821,6 +821,33 @@ td.empty.error {
     font-weight: 500;
 }
 
+/* --- BACKUP --- */
+.facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 1rem;
+    margin-top: 1.5rem;
+}
+
+.facts dt {
+    font-size: 0.8125rem;
+    color: var(--text-light);
+}
+
+.facts dd {
+    margin: 0.125rem 0 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+#backup .section .card {
+    margin-top: 1rem;
+}
+
+.key-box {
+    margin-top: 1rem;
+}
+
 /* --- CHECKOUT DIALOG --- */
 .modal {
     position: fixed;

@@ -16,6 +16,7 @@ from google.auth.exceptions import GoogleAuthError
 from pytz import timezone
 from requests.exceptions import RequestException
 
+import backup
 from store import (
     CLOSING_TIME,
     AlreadyInside,
@@ -40,6 +41,8 @@ app = Flask(
     template_folder=os.path.join(BASE_DIR, "templates"),
     static_folder=os.path.join(BASE_DIR, "static"),
 )
+
+app.register_blueprint(backup.bp)
 
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 if not app.secret_key:
@@ -624,6 +627,7 @@ def dashboard():
             "week": _compute_analytics_bucket(week),
         },
         access_users=staff,
+        backup=backup.describe_state() if role == 'Admin' else None,
         roles=ROLES,
         department_options=sorted(departments),
         designation_options=sorted(set(CATEGORIES) | {row["designation"] for row in recent}),

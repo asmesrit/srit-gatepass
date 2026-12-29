@@ -1,5 +1,6 @@
 """The whole app against a pretend Firebase. Run with: python run_local.py test"""
 import base64
+import json
 import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -400,6 +401,143 @@ class Reports(GatePassTest):
         security, admin = self.sign_in("security"), self.sign_in("admin")
         self.enter(security, name="</script><script>alert(1)</script>")
         self.assertNotIn("<script>alert(1)", admin.get("/dashboard").get_data(as_text=True))
+
+
+class TheBackup(GatePassTest):
+    PHOTO = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff" + b"face" * 50).decode()
+
+    def key(self):
+        return self.sign_in("admin").post("/api/admin/backup/key").get_json()["key"]
+
+    def get(self, key, query=""):
+        return gate.app.test_client().get(
+            "/api/backup" + query, headers={"Authorization": f"Bearer {key}"})
+
+    def report(self, key, **body):
+        return gate.app.test_client().post(
+            "/api/backup", json=body, headers={"Authorization": f"Bearer {key}"})
+
+    def test_only_the_admin_makes_a_key(self):
+        for who in ("principal", "faculty.cse", "security"):
+            client = self.sign_in(who)
+            self.assertEqual(client.post("/api/admin/backup/key").status_code, 403)
+            self.assertEqual(client.get("/api/backup/setup").status_code, 404)
+            self.assertNotIn("Set up the server PC", client.get("/dashboard").get_data(as_text=True))
+        self.assertEqual(gate.app.test_client().post("/api/admin/backup/key").status_code, 403)
+
+    def test_only_the_newest_key_works(self):
+        old = self.key()
+        self.assertEqual(self.get(old).status_code, 200)
+        new = self.key()
+        self.assertEqual(self.get(new).status_code, 200)
+        for wrong in (old, "", "gbk_" + "a" * 43, "obk_" + "a" * 43, new + "x"):
+            self.assertEqual(self.get(wrong).status_code, 401, wrong)
+            self.assertEqual(self.report(wrong, action="failed", error="x").status_code, 401)
+        self.assertNotIn(new, str(self.store.db.collection("backup").document("state").get().to_dict()))
+        # A signed-in admin without the key gets nothing either.
+        self.assertEqual(self.sign_in("admin").get("/api/backup?sheet=visitors").status_code, 401)
+
+    def test_everything_is_in_it(self):
+        self.book(self.sign_in("faculty.cse"))
+        saved = self.enter(self.sign_in("security"), image=self.PHOTO, laptop="Dell \"5\"").get_json()
+        key = self.key()
+        sheets = {s["name"]: s for s in self.get(key).get_json()["sheets"]}
+        self.assertEqual(list(sheets), ["visitors", "bookings", "staff"])
+        rows = {name: self.get(key, f"?sheet={name}").get_json()["rows"] for name in sheets}
+        self.assertEqual({n: len(r) for n, r in rows.items()}, {"visitors": 1, "bookings": 1, "staff": 5})
+        for name, sheet in sheets.items():
+            self.assertTrue(all(len(r["cells"]) == len(sheet["columns"]) for r in rows[name]))
+        visit = dict(zip(sheets["visitors"]["columns"], rows["visitors"][0]["cells"]))
+        self.assertEqual(visit["Pass Number"], saved["pass_no"])
+        self.assertEqual(visit["Photo File"], f"Photos\\{DAY[:7]}\\{saved['pass_no']}_{saved['pass_id']}.jpg")
+        self.assertEqual(rows["bookings"][0]["cells"][1], "Arrived")
+        # The full records match the database exactly.
+        for name in sheets:
+            for row in rows[name]:
+                stored = self.store.db.collection(name).document(row["id"]).get().to_dict()
+                record = json.loads(row["raw"])
+                self.assertEqual(record.pop("id"), row["id"])
+                stored.pop("id", None)
+                self.assertEqual(record, stored)
+                self.assertTrue(row["raw"].startswith('{"id":"%s",' % row["id"]))
+                self.assertNotIn("\n", row["raw"])
+        photo = self.get(key, f"?photo={saved['pass_id']}")
+        self.assertEqual(photo.data, base64.b64decode(self.PHOTO.split(",")[1]))
+        self.assertEqual(self.get(key, "?photo=nobody").status_code, 404)
+
+    def test_every_change_is_fetched_the_next_night(self):
+        faculty, security, key = self.sign_in("faculty.cse"), self.sign_in("security"), self.key()
+        for n in range(3):
+            self.book(faculty, mobile=f"987654321{n}")
+        visit = self.enter(security, mobile="9000000001").get_json()["pass_id"]
+
+        def changed(name):
+            return [r["id"] for r in self.get(key, f"?sheet={name}&since={since}").get_json()["rows"]]
+
+        def now():
+            return self.get(key).get_json()["now"]
+        since = now()
+        self.assertEqual((changed("visitors"), changed("bookings")), ([], []))
+        security.post("/api/checkout_visitor", json={"visitor_id": visit, "exit_type": "current"})
+        self.assertEqual(changed("visitors"), [visit])
+        booked = sorted(self.store.bookings_by("faculty.cse@gatepass.test"), key=lambda b: b["visitor_mobile"])
+        self.enter(security, mobile="9876543210")  # arrived
+        self.store.cancel_booking(booked[1]["id"], gate.datetime.now(gate.IST))
+        with at("17:00:00"):
+            self.store.pending_bookings(gate.datetime.now(gate.IST))  # closes the third
+        self.assertEqual(sorted(changed("bookings")), sorted(b["id"] for b in booked))
+        self.assertEqual(self.get(key, "?sheet=visitors&since=nonsense").status_code, 400)
+        self.assertEqual(self.get(key, "?sheet=backup").status_code, 400)
+
+    def test_long_lists_come_in_pages(self):
+        for n in range(7):
+            # Same moment, and one record from before `changed_at` existed.
+            record = {"id": f"v{n}", "name": str(n), "date": DAY, "has_photo": False}
+            self.store.visitors.document(f"v{n}").set(
+                record if n == 3 else dict(record, changed_at="2026-01-01T00:00:00.000000Z"))
+        key = self.key()
+        with patch("backup.PAGE_SIZE", 2):
+            for since, expected in (("", 7), ("2025-12-31T00:00:00.000Z", 6)):
+                seen, after = [], ""
+                while after is not None:
+                    page = self.get(key, f"?sheet=visitors&since={since}&after={after}").get_json()
+                    seen += [r["id"] for r in page["rows"]]
+                    after = page["next"]
+                self.assertEqual(len(seen), expected)
+                self.assertEqual(len(set(seen)), expected)
+
+    def test_the_admin_sees_how_it_went(self):
+        import backup
+        from datetime import timedelta, timezone
+        admin = self.sign_in("admin")
+
+        def page():
+            return admin.get("/dashboard").get_data(as_text=True)
+        self.assertIn("backup isn&#39;t set up yet".replace("&#39;", "'"), page())
+        key = self.key()
+        self.assertNotIn("set up yet", page())
+        good = {"action": "saved", "file": "GatePass_1.xlsx", "visitors": 5, "photos": 4, "computer": "PC-1"}
+        for bad in ({"visitors": -1}, {"visitors": "5"}, {"photos": None}, {"action": "other"}):
+            self.assertEqual(self.report(key, **dict(good, **bad)).status_code, 400, bad)
+        self.report(key, action="failed", error="No <b>internet</b>")
+        self.assertIn("No &lt;b&gt;internet", page())
+        self.assertEqual(self.report(key, **good).status_code, 200)
+        self.assertNotIn("internet&lt;", page())
+        self.assertIn("GatePass_1.xlsx", page())
+        self.report(key, **dict(good, visitors=3))
+        self.assertIn("Keep the older files", page())
+        later = real_datetime.now(timezone.utc)
+        self.assertFalse(backup.describe_state(later + timedelta(hours=25))["late"])
+        self.assertTrue(backup.describe_state(later + timedelta(hours=27))["late"])
+
+    def test_the_setup_file(self):
+        reply = self.sign_in("admin").get("/api/backup/setup", base_url="https://gatepass.asmesrit.com")
+        self.assertEqual(reply.status_code, 404)  # signed in on another address
+        content = self.sign_in("admin").get("/api/backup/setup").get_data(as_text=True)
+        self.assertIn("$site = 'http://localhost'", content)
+        for part in ("#---SETUP---", "#---PROGRAM---", "'Gate Pass Daily Backup'"):
+            self.assertIn(part, content)
+        self.assertNotIn("__SITE__", content)
 
 
 class WhenTheDatabaseIsDown(GatePassTest):

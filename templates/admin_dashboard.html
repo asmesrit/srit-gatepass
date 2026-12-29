@@ -5,7 +5,7 @@
     ['history', 'Bookings (' ~ admin_stats.pending_bookings ~ ')'],
     ['appointment', 'New Booking'],
     ['database', 'Reports'],
-] + ([['access_list', 'Staff']] if is_admin else []) %}
+] + ([['access_list', 'Staff'], ['backup', 'Backup']] if is_admin else []) %}
 {% block title %}{{ 'Admin Console' if is_admin else 'Principal' }} | SRIT Gate Pass{% endblock %}
 
 {% macro stat(label, value, alert=false, id=none) %}
@@ -26,6 +26,11 @@
     <div id="overview" class="tab-content active">
         <h1 class="page-title">Overview</h1>
         <p class="page-sub">Visitor activity across the campus.</p>
+        {% if is_admin and backup.late %}
+        <p class="notice" role="alert"><strong>Backup missed.</strong> Check that the server PC is on and connected. See the Backup page.</p>
+        {% elif is_admin and not backup.ready %}
+        <p class="notice" role="alert">The nightly backup isn't set up yet. See the Backup page.</p>
+        {% endif %}
 
         <div class="stats">
             {{ stat('Currently Inside', admin_stats.active_count) }}
@@ -498,6 +503,54 @@
                 </tbody>
             </table>
         </div>
+    </div>
+
+    <!-- BACKUP -->
+    <div id="backup" class="tab-content">
+        <h1 class="page-title">Backup</h1>
+        <p class="page-sub">Every night at 11:59 PM the server PC saves all visits, bookings, staff and visitor photos. If the PC was off, it saves them once it is back on.</p>
+        {% if backup.late %}<p class="notice" role="alert"><strong>Backup missed.</strong> Check that the server PC is on and connected to the internet.</p>{% endif %}
+        {% if backup.error %}<p class="notice" role="alert">The last try failed on {{ backup.error_at }}: {{ backup.error }}</p>{% endif %}
+        {% if backup.warning %}<p class="notice" role="alert">{{ backup.warning }}</p>{% endif %}
+
+        <dl class="card facts">
+            <div><dt>Last backup</dt><dd>{{ backup.last or 'None yet' }}</dd></div>
+            <div><dt>Files</dt><dd>{{ backup.file or '-' }}</dd></div>
+            <div><dt>Visits saved</dt><dd>{{ '-' if backup.visitors is none else backup.visitors }}</dd></div>
+            <div><dt>Photos saved</dt><dd>{{ '-' if backup.photos is none else backup.photos }}</dd></div>
+            <div><dt>Computer</dt><dd>{{ backup.computer or '-' }}</dd></div>
+        </dl>
+
+        <section class="section">
+            <h2 class="section-title">Set up the server PC</h2>
+            <div class="card">
+                <p><strong>1. Create a backup key and copy it.</strong></p>
+                <p class="page-sub" id="backup-key-info">{% if backup.ready %}The key ending in {{ backup.key_ending }} was created on {{ backup.key_created }}.{% else %}No key has been created yet.{% endif %}</p>
+                <div class="btn-row">
+                    <button type="button" id="backup-key-button" class="btn" data-replace="{{ 'yes' if backup.ready else '' }}" onclick="createBackupKey(this)">{{ 'Replace Key' if backup.ready else 'Create Key' }}</button>
+                </div>
+                <div id="backup-key-box" class="key-box" hidden>
+                    <div class="field">
+                        <label for="backup-key">Backup key, shown only once</label>
+                        <input type="text" id="backup-key" readonly onclick="this.select()">
+                    </div>
+                    <div class="btn-row">
+                        <button type="button" class="btn outline" onclick="copyBackupKey(this)">Copy Key</button>
+                    </div>
+                </div>
+                <p id="backup-msg" class="save-status" role="alert"></p>
+            </div>
+            <div class="card">
+                <p><strong>2. On the server PC, download the setup file and double-click it.</strong></p>
+                <div class="btn-row">
+                    <a class="btn outline" href="/api/backup/setup" download>Download Setup File</a>
+                </div>
+            </div>
+            <div class="card">
+                <p><strong>3. Paste the key when it asks.</strong> It then saves the first backup straight away.</p>
+                <p class="page-sub">The Outpass backup has its own key and setup file. Both run on the same PC, each in its own folder.</p>
+            </div>
+        </section>
     </div>
     {% endif %}
 </main>
@@ -1085,6 +1138,37 @@
         function removeStaff(data) {
             if (confirm(`Remove ${data.name} (${data.email})? They won't be able to sign in. Their past bookings and entries stay.`)) {
                 sendStaff('/api/admin/staff/remove', { email: data.email });
+            }
+        }
+
+        async function createBackupKey(button) {
+            if (button.dataset.replace && !confirm('Replace the key? The server PC stops saving backups until you run the setup there again with the new key.')) return;
+            const msg = document.getElementById('backup-msg');
+            msg.textContent = '';
+            button.disabled = true;
+            try {
+                const res = await fetch('/api/admin/backup/key', { method: 'POST' });
+                const result = await res.json();
+                if (!res.ok) throw new Error(result.message || 'Could not create the key.');
+                document.getElementById('backup-key').value = result.key;
+                document.getElementById('backup-key-box').hidden = false;
+                document.getElementById('backup-key-info').textContent = `The key ending in ${result.key.slice(-4)} was created just now.`;
+                button.textContent = 'Replace Key';
+                button.dataset.replace = 'yes';
+            } catch (e) {
+                msg.textContent = e instanceof TypeError ? 'Network error. Please try again.' : e.message;
+            }
+            button.disabled = false;
+        }
+
+        async function copyBackupKey(button) {
+            const input = document.getElementById('backup-key');
+            input.select();
+            try {
+                await navigator.clipboard.writeText(input.value);
+                button.textContent = 'Copied';
+            } catch (e) {
+                button.textContent = 'Press Ctrl+C';
             }
         }
 

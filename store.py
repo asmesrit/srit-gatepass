@@ -5,12 +5,16 @@ visitors/{id}          one visit: entry, exit and who they met
 photos/{visitor id}    the visitor's photo, kept apart so lists stay small
 bookings/{id}          visitors announced in advance
 counters/{date}        the last pass number used that day
+backup/state           the nightly backup's key and last result (see backup.py)
+
+Every save of a visit or booking sets `changed_at`; the backup goes by it.
 """
 import os
 import random
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from datetime import time as clock
 
 import firebase_admin
@@ -84,6 +88,11 @@ def firebase_app():
             "FIREBASE_SERVICE_ACCOUNT_FILE or FIREBASE_SERVICE_ACCOUNT_JSON must be configured.",
         )
         return firebase_admin.initialize_app(credentials.Certificate(source), options)
+
+
+def utc_now():
+    """Always the same length, so these sort correctly as text."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def booking_is_over(booking, now):
@@ -223,6 +232,7 @@ class GatePassStore:
                 inside=True,
                 has_photo=bool(photo),
                 booking_id=bookings[0].id if bookings else "",
+                changed_at=utc_now(),
             )
             tx.set(ref, saved)
             tx.set(counter, {"passes": number})
@@ -233,6 +243,7 @@ class GatePassStore:
             for booking in bookings:
                 tx.update(booking.reference, {
                     "status": "Arrived", "updated_at": record["created_at"],
+                    "changed_at": utc_now(),
                 })
             return saved
 
@@ -253,6 +264,7 @@ class GatePassStore:
                 "inside": False,
                 "out_time": exit_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 "out_date": exit_dt.date().isoformat(),
+                "changed_at": utc_now(),
             })
             return visitor
 
@@ -271,7 +283,7 @@ class GatePassStore:
             for other in _where(same_mobile, "status", "==", "Pending").stream(transaction=tx):
                 if other.get("visit_date") == record["visit_date"]:
                     raise DuplicateBooking()
-            tx.set(self.bookings.document(record["id"]), record)
+            tx.set(self.bookings.document(record["id"]), dict(record, changed_at=utc_now()))
 
         self._save(run)
 
@@ -286,7 +298,9 @@ class GatePassStore:
             booking = ref.get(transaction=tx).to_dict()
             if not booking or booking.get("status") != "Pending" or booking_is_over(booking, now):
                 return False
-            tx.update(ref, {"status": "Cancelled", "updated_at": now.isoformat()})
+            tx.update(ref, {
+                "status": "Cancelled", "updated_at": now.isoformat(), "changed_at": utc_now(),
+            })
             return True
 
         return self._save(run)
@@ -304,7 +318,7 @@ class GatePassStore:
                 continue
             try:
                 snapshot.reference.update(
-                    {"status": "Closed", "updated_at": now.isoformat()},
+                    {"status": "Closed", "updated_at": now.isoformat(), "changed_at": utc_now()},
                     # Skip it if the gate changed it a moment ago.
                     option=self.db.write_option(last_update_time=snapshot.update_time),
                 )

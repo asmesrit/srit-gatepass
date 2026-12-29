@@ -9,6 +9,7 @@ A Flask app (`app.py`) on Vercel. Sign-in and all data are in one Firebase proje
 | `templates/`, `static/` | The screens. The admin and the principal share `admin_dashboard.html` |
 | `firestore.rules` | Closes the database to everyone except the app's server |
 | `run_local.py`, `tests/` | The local test copy and the tests. See [HOW_TO_RUN.md](HOW_TO_RUN.md) |
+| `backup.py`, `backup-program/` | The nightly backup: what the server PC reads, and the program that runs there. See [SERVER_PC_BACKUP_SETUP.md](SERVER_PC_BACKUP_SETUP.md) |
 | `scripts/` | Used once to move the old Google Sheets data |
 
 ## Sign-in
@@ -24,6 +25,7 @@ People sign in with Google. The server checks the Google token, then looks for t
 | `photos` | Visitor photo, up to 700 KB, usually far less |
 | `bookings` | Visitor announced in advance |
 | `counters` | Day, for the pass number `DDMMYY-001` |
+| `backup` | One record: the backup key's fingerprint and the last result |
 
 - An entry, its photo, its pass number and the booking it uses are saved together, or not at all.
 - A booking is **Pending**, **Arrived**, **Cancelled** or **Closed**. It closes at 4:55 PM on the visit date if nobody came. That is worked out from the time, so no timer is needed; the record is updated the next time open bookings are read.
