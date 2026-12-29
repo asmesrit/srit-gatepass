@@ -17,5 +17,7 @@ env/
 .git/
 .github/
 docs/
-test_*.py
+tests/
+scripts/
+run_local.py
 *.log

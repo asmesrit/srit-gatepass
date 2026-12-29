@@ -14,7 +14,7 @@
   "functions": {
     "app.py": {
       "maxDuration": 30,
-      "excludeFiles": "{docs/**,test_*.py,.github/**}"
+      "excludeFiles": "{docs/**,tests/**,scripts/**,run_local.py,.github/**}"
     }
   }
 }

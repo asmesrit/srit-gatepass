@@ -21,6 +21,7 @@ credentials.json
 *service-account*.json
 *serviceAccount*.json
 *firebase*.json
+!firebase.json
 *.key
 *.pem
 *.cert

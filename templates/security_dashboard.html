@@ -1,235 +1,175 @@
-<!DOCTYPE html>
-<html lang="en">
+{% extends "base.html" %}
+{% set nav = [['bookings', 'Bookings'], ['entry', 'New Entry'], ['exit', 'Check Out']] %}
+{% block title %}Main Gate | SRIT Gate Pass{% endblock %}
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SRIT Security Dashboard</title>
-    <link rel="icon" href="{{ url_for('static', filename='srit_logo.png') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <style>
-        /* --- PRINT STYLES FOR TICKET --- */
-        .p-hive-footer {
-            margin-top: 15px;
-            text-align: center;
-            font-size: 10px;
-            font-weight: 600;
-            font-family: sans-serif;
-            color: #000;
-            border-top: 1px solid #ccc;
-            padding-top: 5px;
-            width: 100%;
-        }
-    </style>
-</head>
+{% block content %}
+<main class="page">
+    <div class="stats" style="margin:0 0 2rem;">
+        <div class="stat">
+            <p class="stat-label">Expected Today</p>
+            <p class="stat-value" id="sec-stat-pending">—</p>
+        </div>
+        <div class="stat">
+            <p class="stat-label">Currently Inside</p>
+            <p class="stat-value" id="sec-stat-inside">—</p>
+        </div>
+        <div class="stat">
+            <p class="stat-label">Today's Entries</p>
+            <p class="stat-value" id="sec-stat-today">—</p>
+        </div>
+    </div>
 
-<body>
-    <header class="main-header">
-        <div style="display:flex; align-items:center; gap:15px;">
-            <img src="{{ url_for('static', filename='srit_logo.png') }}" height="40"
-                style="background:white; border-radius:50%; padding:2px;">
+    <div id="bookings" class="tab-content active">
+        <h1 class="page-title">Bookings</h1>
+        <p class="page-sub">Today's visitors come first. Choose Process when one arrives.</p>
+        <div class="filters">
+            <input type="text" id="booking-search" placeholder="Search name, mobile or host" aria-label="Search bookings"
+                oninput="renderBookings()">
+            <button type="button" onclick="loadBookings()" class="btn outline">Refresh</button>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Visit Date</th>
+                        <th>Visitor</th>
+                        <th>Mobile</th>
+                        <th>Purpose / Vehicle</th>
+                        <th>Booked By</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="booking-list-body"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="entry" class="tab-content">
+        <h1 class="page-title">New Entry</h1>
+        <p class="page-sub">Record a visitor and print their gate pass.</p>
+        <div class="entry-grid">
             <div>
-                <h1>SRIT Main Gate</h1>
-                <p>Security Panel</p>
+                <div class="camera-section">
+                    <video id="video" autoplay muted playsinline></video>
+                    <button id="snap-btn" class="btn outline" type="button" onclick="takeSnapshot()" disabled>Capture photo</button>
+                </div>
+                <p id="camera-status" role="status" aria-live="polite">Photo is optional. Open New Entry to start the camera.</p>
+                <button id="start-camera-btn" class="btn outline" type="button" onclick="startCamera()">Start / Retry Camera</button>
+                <img id="photo-preview" src="" alt="Visitor photo preview">
             </div>
-        </div>
-        <div style="text-align:right;">
-            <span style="display:block; font-size:0.9rem;">👤 {{ session['name'] }}</span>
-            <a href="/logout" style="font-size:0.8rem; color:#ffcc00;">Logout</a>
-        </div>
-    </header>
-
-    <div class="container">
-        <div class="mini-stat-strip">
-            <div class="mini-stat">
-                <span>Pending Bookings</span>
-                <strong id="sec-stat-pending" style="color:var(--warning);">—</strong>
-            </div>
-            <div class="mini-stat">
-                <span>Currently Inside</span>
-                <strong id="sec-stat-inside" style="color:var(--success);">—</strong>
-            </div>
-            <div class="mini-stat">
-                <span>Today's Entries</span>
-                <strong id="sec-stat-today" style="color:var(--accent);">—</strong>
-            </div>
-        </div>
-
-        <div class="tabs">
-            <button class="tab-btn active" data-tab="bookings" onclick="showTab('bookings')">📅 Bookings</button>
-            <button class="tab-btn" data-tab="entry" onclick="showTab('entry')">Entry</button>
-            <button class="tab-btn" data-tab="exit" onclick="showTab('exit')">🚪 Exit</button>
-        </div>
-
-        <div id="bookings" class="tab-content active">
             <div class="card">
-                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:1rem;">
-                    <h2 style="margin:0;">Pre-Booked Visitors</h2>
-                    <div style="display:flex; gap:8px; align-items:center; flex:1; max-width:420px; justify-content:flex-end;">
-                        <input type="text" id="booking-search" placeholder="Search name, mobile, host..."
-                            oninput="renderBookings()" style="padding:8px 12px;">
-                        <button onclick="loadBookings()" class="btn-sm action-btn"
-                            style="width:auto; margin:0; padding:8px 15px; white-space:nowrap;">🔄 Refresh</button>
+                <div class="fields">
+                    <div class="field wide">
+                        <label for="mobile">Visitor Mobile</label>
+                        <input type="tel" inputmode="numeric" id="mobile" placeholder="10 digits" onblur="checkVisitor()">
+                        <div id="status-msg" class="form-note"></div>
                     </div>
-                </div>
-                <div class="table-container">
-                    <table class="booking-table">
-                        <thead>
-                            <tr>
-                                <th>Visitor</th>
-                                <th>Mobile</th>
-                                <th>Purpose / Vehicle</th>
-                                <th>Booked By</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="booking-list-body"></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <div id="entry" class="tab-content">
-            <div class="split-layout">
-                <div class="card" style="padding:0; overflow:hidden; border:none; background:transparent;">
-                    <div class="camera-section">
-                        <video id="video" autoplay muted playsinline></video>
-                        <button id="snap-btn" type="button" onclick="takeSnapshot()" disabled>Capture photo</button>
+                    <div class="field wide">
+                        <label for="name">Full Name</label>
+                        <input type="text" id="name">
                     </div>
-                    <p id="camera-status" role="status" aria-live="polite">Photo is optional. Open Entry to start the camera.</p>
-                    <button id="start-camera-btn" class="action-btn" type="button" onclick="startCamera()"
-                        style="margin-top:0.5rem;">Start / Retry Camera</button>
-                    <img id="photo-preview" src="" alt="Visitor photo preview">
-                </div>
-                <div class="card">
-                    <h2 style="margin-top:0; color:var(--primary);">New Entry</h2>
-                    <div style="margin-bottom:1rem;">
-                        <input type="tel" inputmode="numeric" id="mobile" placeholder="Visitor Mobile (10 digits)"
-                            onblur="checkVisitor()">
-                        <div id="status-msg"></div>
-                    </div>
-                    <input type="text" id="name" placeholder="Full Name">
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                    <div class="field">
+                        <label for="designation">Category</label>
                         <select id="designation">
-                            <option value="Visitor">Visitor</option>
-                            <option value="Parent">Parent</option>
-                            <option value="Student">Student</option>
-                            <option value="Vendor">Vendor</option>
-                            <option value="Guest">Guest</option>
+                            {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
                         </select>
-                        <input type="text" id="company" placeholder="Company / Place">
                     </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                        <input type="text" id="laptop" placeholder="Laptop (Optional)">
-                        <input type="text" id="vehicle" placeholder="Vehicle No. (TN XX...)">
+                    <div class="field">
+                        <label for="purpose">Purpose</label>
+                        <select id="purpose">
+                            {% for p in purposes %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+                        </select>
                     </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                        <input type="text" id="to_meet" placeholder="To Meet (Staff)">
-                        <input type="text" id="department" placeholder="Department">
+                    <div class="field">
+                        <label for="company">Company / Place</label>
+                        <input type="text" id="company">
                     </div>
-
-                    <button id="printBtn" class="action-btn" onclick="generatePassAndPrint()">🖨️ Print & Save</button>
-                    <p id="save-status" style="text-align:center; font-size:0.8rem; margin-top:5px; color:gray;"></p>
-                </div>
-            </div>
-        </div>
-
-        <div id="exit" class="tab-content">
-            <div class="card">
-                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:1rem;">
-                    <h2 style="margin:0;">Active Visitors (Currently Inside)</h2>
-                    <div style="display:flex; gap:8px; align-items:center; flex:1; max-width:420px; justify-content:flex-end;">
-                        <input type="text" id="exit-search" placeholder="Search name, mobile, vehicle..."
-                            oninput="renderActiveVisitors()" style="padding:8px 12px;">
-                        <button onclick="loadActiveVisitors()" class="btn-sm action-btn"
-                            style="width:auto; margin:0; padding:8px 15px; white-space:nowrap;">🔄 Refresh</button>
+                    <div class="field">
+                        <label for="laptop">Laptop (optional)</label>
+                        <input type="text" id="laptop">
                     </div>
-                </div>
-                <div class="table-container">
-                    <table class="booking-table">
-                        <thead>
-                            <tr>
-                                <th>Visitor</th>
-                                <th>Vehicle</th>
-                                <th>To Meet</th>
-                                <th>Entry Time</th>
-                                <th>Photo</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="active-visitors-body"></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <!-- Checkout Confirmation Modal -->
-        <div id="checkout-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:1000; align-items:center; justify-content:center;">
-            <div style="background:white; padding:0; border-radius:12px; max-width:500px; width:90%; box-shadow:0 10px 25px rgba(0,0,0,0.3); overflow:hidden;">
-                
-                <!-- Modal Header -->
-                <div style="background:linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); padding:20px; color:white;">
-                    <h3 style="margin:0; font-size:1.3rem; font-weight:600;">🚪 Checkout Visitor</h3>
-                </div>
-
-                <!-- Modal Body -->
-                <div style="padding:25px;">
-                    <!-- Visitor Info Box -->
-                    <div style="background:#f8fafc; border-left:4px solid #3b82f6; padding:15px; border-radius:6px; margin-bottom:20px;">
-                        <div style="margin-bottom:8px;">
-                            <span style="color:#64748b; font-size:0.85rem; text-transform:uppercase; font-weight:600;">Visitor Name</span>
-                            <div style="font-size:1.1rem; font-weight:600; color:#1e293b; margin-top:3px;" id="modal-visitor-name"></div>
-                        </div>
-                        <div style="border-top:1px solid #e2e8f0; margin:10px 0; padding-top:10px;">
-                            <span style="color:#64748b; font-size:0.85rem;">Entry Time:</span>
-                            <span style="font-weight:600; color:#1e293b; margin-left:5px;" id="modal-entry-time"></span>
-                        </div>
+                    <div class="field">
+                        <label for="vehicle">Vehicle Number</label>
+                        <input type="text" id="vehicle" placeholder="TN XX ...">
                     </div>
-
-                    <!-- Time Selection -->
-                    <div style="margin-bottom:25px;">
-                        <label style="display:block; margin-bottom:15px; font-weight:600; color:#334155; font-size:0.95rem;">Select Exit Time</label>
-                        
-                        <!-- Current Time Option -->
-                        <div style="background:#f1f5f9; border:2px solid #cbd5e1; padding:12px 15px; border-radius:8px; margin-bottom:12px; cursor:pointer; transition:all 0.2s;" onclick="document.getElementById('current-time').click()">
-                            <div style="display:flex; align-items:center; gap:12px;">
-                                <input type="radio" name="time-option" id="current-time" value="current" checked style="width:18px; height:18px; cursor:pointer;">
-                                <div style="flex:1;">
-                                    <label for="current-time" style="cursor:pointer; font-weight:600; color:#1e293b; display:block; margin-bottom:3px;">Current Time</label>
-                                    <span style="color:#64748b; font-size:0.9rem;" id="current-time-display"></span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Custom Time Option -->
-                        <div style="background:#f1f5f9; border:2px solid #cbd5e1; padding:12px 15px; border-radius:8px; cursor:pointer; transition:all 0.2s;" onclick="document.getElementById('custom-time').click()">
-                            <div style="display:flex; align-items:center; gap:12px;">
-                                <input type="radio" name="time-option" id="custom-time" value="custom" style="width:18px; height:18px; cursor:pointer;">
-                                <div style="flex:1;">
-                                    <label for="custom-time" style="cursor:pointer; font-weight:600; color:#1e293b; display:block; margin-bottom:5px;">Custom Time</label>
-                                    <div style="display:flex; gap:8px; align-items:center;">
-                                        <input type="number" id="custom-hour" min="1" max="12" placeholder="HH" style="width:60px; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:1rem; text-align:center; outline:none; background:white;" disabled>
-                                        <span style="font-weight:bold; color:#64748b;">:</span>
-                                        <input type="number" id="custom-minute" min="0" max="59" placeholder="MM" style="width:60px; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:1rem; text-align:center; outline:none; background:white;" disabled>
-                                        <select id="custom-period" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:6px; font-size:1rem; outline:none; background:white; cursor:pointer;" disabled>
-                                            <option value="AM">AM</option>
-                                            <option value="PM">PM</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+                    <div class="field">
+                        <label for="to_meet">To Meet (Staff)</label>
+                        <input type="text" id="to_meet">
+                    </div>
+                    <div class="field">
+                        <label for="department">Department</label>
+                        <input type="text" id="department">
                     </div>
                 </div>
-
-                <!-- Modal Footer -->
-                <div style="background:#f8fafc; padding:20px; display:flex; gap:12px; border-top:1px solid #e2e8f0;">
-                    <button onclick="closeCheckoutModal()" style="flex:1; padding:12px; background:white; color:#475569; border:2px solid #cbd5e1; border-radius:8px; cursor:pointer; font-weight:600; font-size:0.95rem; transition:all 0.2s;">Cancel</button>
-                    <button onclick="confirmCheckout()" style="flex:1; padding:12px; background:#16a34a; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:600; font-size:0.95rem; transition:all 0.2s;">✓ Confirm Checkout</button>
-                </div>
+                <button type="button" id="printBtn" class="btn block" onclick="generatePassAndPrint()">Print &amp; Save</button>
+                <p id="save-status" class="save-status" role="status"></p>
             </div>
         </div>
     </div>
+
+    <div id="exit" class="tab-content">
+        <h1 class="page-title">Check Out</h1>
+        <p class="page-sub">Visitors who are inside the campus now.</p>
+        <div id="checkout-notice" class="notice success" role="status" hidden></div>
+        <div class="filters">
+            <input type="text" id="exit-search" placeholder="Search pass number, name, mobile or vehicle" aria-label="Search visitors"
+                oninput="renderActiveVisitors()">
+            <button type="button" onclick="loadActiveVisitors()" class="btn outline">Refresh</button>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Visitor</th>
+                        <th>Vehicle</th>
+                        <th>To Meet</th>
+                        <th>Entry Time</th>
+                        <th>Photo</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="active-visitors-body"></tbody>
+            </table>
+        </div>
+    </div>
+</main>
+{% endblock %}
+
+{% block after %}
+<div id="checkout-modal" class="modal" style="display:none;">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+        <h2 class="modal-title" id="checkout-title">Check out visitor</h2>
+        <p class="modal-info"><strong id="modal-visitor-name"></strong> entered at <span id="modal-entry-time"></span></p>
+
+        <div class="option" onclick="document.getElementById('current-time').click()">
+            <input type="radio" name="time-option" id="current-time" value="current" checked>
+            <div>
+                <label for="current-time">Leaving now</label>
+                <span class="sub" id="current-time-display"></span>
+            </div>
+        </div>
+        <div class="option" onclick="document.getElementById('custom-time').click()">
+            <input type="radio" name="time-option" id="custom-time" value="custom">
+            <div>
+                <label for="custom-time">Left earlier</label>
+                <div class="option-inputs">
+                    <input type="date" id="custom-date" aria-label="Exit date" disabled>
+                    <input type="number" id="custom-hour" min="1" max="12" placeholder="HH" aria-label="Hour" disabled>
+                    <input type="number" id="custom-minute" min="0" max="59" placeholder="MM" aria-label="Minute" disabled>
+                    <select id="custom-period" aria-label="AM or PM" disabled>
+                        <option value="AM">AM</option>
+                        <option value="PM">PM</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button type="button" class="btn outline" onclick="closeCheckoutModal()">Cancel</button>
+            <button type="button" class="btn" onclick="confirmCheckout()">Check Out</button>
+        </div>
+    </div>
+</div>
 
     <div id="printable-ticket">
         <div class="p-header">
@@ -248,6 +188,7 @@
                 <div class="p-row"><span class="p-label">Name:</span><span class="p-val" id="t-name"></span></div>
                 <div class="p-row"><span class="p-label">Category:</span><span class="p-val" id="t-designation"></span>
                 </div>
+                <div class="p-row"><span class="p-label">Purpose:</span><span class="p-val" id="t-purpose"></span></div>
                 <div class="p-row"><span class="p-label">From:</span><span class="p-val" id="t-company"></span></div>
                 <div class="p-row"><span class="p-label">Mobile:</span><span class="p-val" id="t-mobile"></span></div>
                 <div class="p-row"><span class="p-label">Laptop:</span><span class="p-val" id="t-laptop"></span></div>
@@ -268,7 +209,9 @@
         <div class="p-out">Out Time: __________________</div>
         <div class="p-hive-footer">Designed and Developed by HIVE</div>
     </div>
+{% endblock %}
 
+{% block scripts %}
     <script>
         // --- LOGIC ---
         let capturedImage = null;
@@ -279,7 +222,7 @@
         function setCameraStatus(message, isError = false) {
             const status = document.getElementById('camera-status');
             status.textContent = message;
-            status.style.color = isError ? '#b91c1c' : '';
+            status.style.color = isError ? 'var(--danger)' : '';
         }
 
         async function startCamera() {
@@ -380,7 +323,7 @@
                 return;
             }
             const canvas = document.createElement('canvas');
-            const scale = Math.min(1, 960 / video.videoWidth);
+            const scale = Math.min(1, 640 / video.videoWidth);
             canvas.width = Math.round(video.videoWidth * scale);
             canvas.height = Math.round(video.videoHeight * scale);
             const context = canvas.getContext('2d');
@@ -389,7 +332,7 @@
                 return;
             }
             context.drawImage(video, 0, 0, canvas.width, canvas.height);
-            capturedImage = canvas.toDataURL('image/jpeg', 0.82);
+            capturedImage = canvas.toDataURL('image/jpeg', 0.75);
             document.getElementById('photo-preview').src = capturedImage;
             setCameraStatus('Photo captured. Review it below before saving.');
         }
@@ -403,7 +346,6 @@
                 if (!res.ok) return;
                 const data = await res.json();
                 if (data.status === 'success') {
-                    document.getElementById('sec-stat-pending').textContent = data.pending_bookings ?? 0;
                     document.getElementById('sec-stat-inside').textContent = data.active_visitors ?? 0;
                     document.getElementById('sec-stat-today').textContent = data.today_entries ?? 0;
                 }
@@ -414,11 +356,7 @@
 
         function showTab(id) {
             if (id !== 'entry') stopCamera();
-            document.querySelectorAll('.tab-content').forEach(d => d.classList.remove('active'));
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            document.getElementById(id).classList.add('active');
-            const activeBtn = document.querySelector(`.tab-btn[data-tab="${id}"]`);
-            if (activeBtn) activeBtn.classList.add('active');
+            activateTab(id);
             if (id === 'bookings') loadBookings();
             if (id === 'exit') loadActiveVisitors();
             if (id === 'entry') startCamera();
@@ -426,7 +364,7 @@
 
         async function loadBookings() {
             const tbody = document.getElementById('booking-list-body');
-            tbody.innerHTML = "<tr><td colspan='5' style='text-align:center'>Loading...</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='6' class='empty'>Loading...</td></tr>";
             try {
                 const res = await fetch('/api/get_today_bookings');
                 const data = await res.json();
@@ -438,18 +376,23 @@
                     throw new Error(data.message || 'Error loading bookings');
                 }
                 bookingsCache = data;
+                showExpectedToday();
                 loadSecurityStats();
                 renderBookings();
             } catch (e) {
                 tbody.innerHTML = "";
                 const row = document.createElement('tr');
                 const cell = document.createElement('td');
-                cell.colSpan = 5;
-                cell.style.textAlign = 'center';
+                cell.colSpan = 6;
+                cell.className = 'empty error';
                 cell.textContent = e.message || 'Error loading bookings';
                 row.appendChild(cell);
                 tbody.appendChild(row);
             }
+        }
+
+        function showExpectedToday() {
+            document.getElementById('sec-stat-pending').textContent = bookingsCache.filter(b => b.is_today).length;
         }
 
         function renderBookings() {
@@ -457,60 +400,69 @@
             const query = (document.getElementById('booking-search')?.value || '').trim().toLowerCase();
             const filtered = bookingsCache.filter(b => {
                 if (!query) return true;
-                return `${b.visitor || ''} ${b.mobile || ''} ${b.booked_by || ''} ${b.dept || ''}`.toLowerCase().includes(query);
+                return `${b.visitor_name || ''} ${b.visitor_mobile || ''} ${b.host_name || ''} ${b.host_department || ''}`.toLowerCase().includes(query);
             });
 
             tbody.innerHTML = "";
             if (filtered.length === 0) {
-                tbody.innerHTML = "<tr><td colspan='5' style='text-align:center'>No pending bookings found.</td></tr>";
+                tbody.innerHTML = "<tr><td colspan='6' class='empty'>No open bookings found.</td></tr>";
                 return;
             }
             filtered.forEach(b => {
                 const row = document.createElement('tr');
 
+                const dateCell = document.createElement('td');
+                dateCell.className = 'nowrap';
+                dateCell.textContent = b.is_today ? 'Today' : b.visit_date;
+                row.appendChild(dateCell);
+
                 const visitorCell = document.createElement('td');
                 const visitorName = document.createElement('strong');
-                visitorName.textContent = b.visitor || '';
+                visitorName.textContent = b.visitor_name || '';
                 visitorCell.appendChild(visitorName);
                 if (b.company && b.company !== '-') {
                     const comp = document.createElement('span');
-                    comp.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
+                    comp.className = 'sub';
                     comp.textContent = b.company;
                     visitorCell.appendChild(comp);
                 }
                 row.appendChild(visitorCell);
 
                 const mobileCell = document.createElement('td');
-                mobileCell.textContent = b.mobile || '';
+                mobileCell.textContent = b.visitor_mobile || '';
                 row.appendChild(mobileCell);
 
                 const purposeCell = document.createElement('td');
                 purposeCell.textContent = b.purpose || '-';
                 if (b.vehicle_number && b.vehicle_number !== '-') {
                     const veh = document.createElement('span');
-                    veh.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
-                    veh.textContent = `🚗 ${b.vehicle_number}`;
+                    veh.className = 'sub';
+                    veh.textContent = `Vehicle: ${b.vehicle_number}`;
                     purposeCell.appendChild(veh);
                 }
                 row.appendChild(purposeCell);
 
                 const hostCell = document.createElement('td');
-                hostCell.textContent = `${b.booked_by || ''} (${b.dept || ''})`;
-                if (b.time) {
+                hostCell.textContent = `${b.host_name || ''} (${b.host_department || ''})`;
+                if (b.booked_on) {
                     const timeSpan = document.createElement('span');
-                    timeSpan.style.cssText = 'display:block; font-size:0.78rem; color:var(--text-light);';
-                    timeSpan.textContent = b.time;
+                    timeSpan.className = 'sub';
+                    timeSpan.textContent = `Booked ${b.booked_on}`;
                     hostCell.appendChild(timeSpan);
                 }
                 row.appendChild(hostCell);
 
                 const actionCell = document.createElement('td');
-                const button = document.createElement('button');
-                button.className = 'btn-sm action-btn';
-                button.style.cssText = 'margin:0; width:auto; padding:5px 10px;';
-                button.textContent = 'Process';
-                button.addEventListener('click', () => processBooking(b.mobile));
-                actionCell.appendChild(button);
+                if (b.is_today) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn green small';
+                    button.textContent = 'Process';
+                    button.addEventListener('click', () => processBooking(b.visitor_mobile));
+                    actionCell.appendChild(button);
+                } else {
+                    actionCell.textContent = 'Not today';
+                }
                 row.appendChild(actionCell);
                 tbody.appendChild(row);
             });
@@ -540,15 +492,28 @@
                     document.getElementById('vehicle').value = data.vehicle || ""; // Auto-fill Vehicle
                     document.getElementById('to_meet').value = data.to_meet || "";
                     document.getElementById('department').value = data.department || "";
-                    if (data.is_booking) msg.innerHTML = "✅ Pre-Booked";
-                    else msg.innerHTML = "ℹ️ Returning Visitor";
+                    if (data.purpose) setPurpose(data.purpose);
+                    if (data.is_booking) msg.textContent = "Booked for today";
+                    else msg.textContent = "Returning visitor";
+                }
+                if (data.inside_since) {
+                    msg.textContent = `Already inside since ${data.inside_since}. Check them out first.`;
+                } else if (data.booked_for) {
+                    msg.textContent = `${msg.textContent || 'New visitor'}. Booked for ${data.booked_for}, not today.`;
                 }
             } catch (e) {
                 console.error(e);
             }
         }
 
+        function setPurpose(value) {
+            const select = document.getElementById('purpose');
+            const known = Array.from(select.options).some(option => option.value === value);
+            select.value = known ? value : 'Others';
+        }
+
         function resetEntryForm() {
+            document.getElementById('purpose').selectedIndex = 0;
             document.getElementById('mobile').value = '';
             document.getElementById('name').value = '';
             document.getElementById('designation').value = 'Visitor';
@@ -566,10 +531,10 @@
             }
             const btn = document.getElementById('printBtn');
             btn.disabled = false;
-            btn.innerText = '🖨️ Print & Save';
+            btn.innerText = 'Print & Save';
         }
 
-        async function generatePassAndPrint() {
+        async function generatePassAndPrint(allowSecond = false) {
             const btn = document.getElementById('printBtn');
             const statusMsg = document.getElementById('save-status');
 
@@ -582,18 +547,24 @@
                 vehicle: document.getElementById('vehicle').value.trim(),
                 to_meet: document.getElementById('to_meet').value.trim(),
                 department: document.getElementById('department').value.trim(),
-                image: capturedImage
+                purpose: document.getElementById('purpose').value,
+                image: capturedImage,
+                allow_second: allowSecond
             };
 
             if (!payload.mobile || !payload.name || !payload.to_meet || !payload.department) {
                 alert("Please enter Mobile, Name, To Meet, and Department.");
                 return;
             }
+            if (!/^\d{10}$/.test(payload.mobile)) {
+                alert("Enter a 10-digit mobile number.");
+                return;
+            }
 
             btn.disabled = true;
             btn.innerText = "Saving...";
             statusMsg.innerText = "Saving visitor entry...";
-            statusMsg.style.color = "gray";
+            statusMsg.style.color = "var(--text-light)";
 
             try {
                 const response = await fetch('/api/entry', {
@@ -607,13 +578,19 @@
                         window.location.href = '/';
                         return;
                     }
+                    if (result.code === 'inside' && confirm(`${result.message}\n\nThis person is probably recorded already. Save a second entry anyway?`)) {
+                        return generatePassAndPrint(true);
+                    }
                     throw new Error(result.message || 'Could not save visitor entry.');
                 }
 
-                document.getElementById('t-pass-id').innerText = result.pass_id;
+                bookingsCache = bookingsCache.filter(b => !(b.is_today && b.visitor_mobile === payload.mobile));
+                showExpectedToday();
+                document.getElementById('t-pass-id').innerText = result.pass_no;
                 document.getElementById('t-date-time').innerText = result.date + " " + result.in_time;
                 document.getElementById('t-name').innerText = payload.name;
                 document.getElementById('t-designation').innerText = payload.designation;
+                document.getElementById('t-purpose').innerText = payload.purpose;
                 document.getElementById('t-company').innerText = payload.company;
                 document.getElementById('t-mobile').innerText = payload.mobile;
                 document.getElementById('t-laptop').innerText = payload.laptop;
@@ -629,11 +606,10 @@
                     ticketPhoto.style.display = 'none';
                 }
 
-                statusMsg.innerText = result.warning ||
-                    (payload.image
-                        ? "Saved. Opening print dialog..."
-                        : "Visitor saved without a photo. Opening print dialog...");
-                statusMsg.style.color = result.warning ? "#b45309" : "green";
+                statusMsg.innerText = payload.image
+                    ? `Saved as pass ${result.pass_no}. Opening print dialog...`
+                    : `Saved as pass ${result.pass_no}, without a photo. Opening print dialog...`;
+                statusMsg.style.color = "var(--success)";
 
                 let cleanedUp = false;
                 const finishPrint = () => {
@@ -648,9 +624,9 @@
                 setTimeout(finishPrint, 1500);
             } catch (err) {
                 statusMsg.innerText = err.message || "Could not save visitor entry.";
-                statusMsg.style.color = "red";
+                statusMsg.style.color = "var(--danger)";
                 btn.disabled = false;
-                btn.innerText = "🖨️ Print & Save";
+                btn.innerText = "Print & Save";
             }
         }
 
@@ -659,7 +635,7 @@
 
         async function loadActiveVisitors() {
             const tbody = document.getElementById('active-visitors-body');
-            tbody.innerHTML = "<tr><td colspan='6' style='text-align:center'>Loading...</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='6' class='empty'>Loading...</td></tr>";
             try {
                 const res = await fetch('/api/get_active_visitors');
                 const data = await res.json();
@@ -674,7 +650,7 @@
                 loadSecurityStats();
                 renderActiveVisitors();
             } catch (e) {
-                tbody.innerHTML = "<tr><td colspan='6'>Error loading active visitors</td></tr>";
+                tbody.innerHTML = "<tr><td colspan='6' class='empty error'>Error loading active visitors</td></tr>";
             }
         }
 
@@ -683,12 +659,12 @@
             const query = (document.getElementById('exit-search')?.value || '').trim().toLowerCase();
             const filtered = activeVisitorsCache.filter(v => {
                 if (!query) return true;
-                return `${v.name || ''} ${v.mobile || ''} ${v.company || ''} ${v.vehicle_number || ''} ${v.to_meet || ''}`.toLowerCase().includes(query);
+                return `${v.pass_no || ''} ${v.name || ''} ${v.mobile || ''} ${v.company || ''} ${v.vehicle_number || ''} ${v.to_meet || ''}`.toLowerCase().includes(query);
             });
 
             tbody.innerHTML = "";
             if (filtered.length === 0) {
-                tbody.innerHTML = "<tr><td colspan='6' style='text-align:center'>No matching active visitors inside.</td></tr>";
+                tbody.innerHTML = "<tr><td colspan='6' class='empty'>No matching active visitors inside.</td></tr>";
                 return;
             }
 
@@ -700,8 +676,8 @@
                 nameEl.textContent = v.name || '';
                 nameCell.appendChild(nameEl);
                 const sub = document.createElement('span');
-                sub.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
-                sub.textContent = [v.mobile, v.company && v.company !== '-' ? v.company : ''].filter(Boolean).join(' • ');
+                sub.className = 'sub';
+                sub.textContent = [v.pass_no, v.mobile, v.company && v.company !== '-' ? v.company : ''].filter(Boolean).join(' · ');
                 nameCell.appendChild(sub);
                 row.appendChild(nameCell);
 
@@ -714,9 +690,10 @@
                 row.appendChild(meetCell);
 
                 const timeCell = document.createElement('td');
-                timeCell.textContent = v.entry_time || '';
+                timeCell.className = 'nowrap';
+                timeCell.textContent = v.in_time || '';
                 const dur = document.createElement('span');
-                dur.style.cssText = 'display:block; font-size:0.78rem; color:var(--text-light);';
+                dur.className = 'sub';
                 dur.textContent = v.is_previous_day ? `${v.date} (${v.duration})` : (v.duration ? `Inside ${v.duration}` : '');
                 timeCell.appendChild(dur);
                 row.appendChild(timeCell);
@@ -736,10 +713,9 @@
 
                 const actionCell = document.createElement('td');
                 const button = document.createElement('button');
-                button.className = 'btn-sm action-btn';
-                button.style.cssText = 'margin:0; width:auto; padding:5px 10px; background:#dc2626; border:none;';
-                button.textContent = '✓ Check Out';
-                button.addEventListener('click', () => openCheckoutModal(v.id, v.name, v.entry_time));
+                button.className = 'btn green small';
+                button.textContent = 'Check Out';
+                button.addEventListener('click', () => openCheckoutModal(v.id, v.name, v.in_time));
                 actionCell.appendChild(button);
                 row.appendChild(actionCell);
                 tbody.appendChild(row);
@@ -766,6 +742,10 @@
             document.getElementById('custom-period').disabled = true;
             document.getElementById('custom-hour').value = '';
             document.getElementById('custom-minute').value = '';
+            const customDate = document.getElementById('custom-date');
+            // Today as YYYY-MM-DD in the browser's own time zone.
+            customDate.value = customDate.max = now.toLocaleDateString('en-CA');
+            customDate.disabled = true;
 
             // Show modal
             document.getElementById('checkout-modal').style.display = 'flex';
@@ -784,6 +764,7 @@
             const customHour = document.getElementById('custom-hour');
             const customMinute = document.getElementById('custom-minute');
             const customPeriod = document.getElementById('custom-period');
+            const customDate = document.getElementById('custom-date');
 
             if (currentTimeRadio) {
                 currentTimeRadio.addEventListener('change', function() {
@@ -791,6 +772,7 @@
                         customHour.disabled = true;
                         customMinute.disabled = true;
                         customPeriod.disabled = true;
+                        customDate.disabled = true;
                         customHour.value = '';
                         customMinute.value = '';
                     }
@@ -803,6 +785,7 @@
                         customHour.disabled = false;
                         customMinute.disabled = false;
                         customPeriod.disabled = false;
+                        customDate.disabled = false;
                         customHour.focus();
                     }
                 });
@@ -812,14 +795,17 @@
         async function confirmCheckout() {
             const timeOption = document.querySelector('input[name="time-option"]:checked').value;
             let customTime = null;
+            let customDate = null;
 
             if (timeOption === 'custom') {
                 const hour = document.getElementById('custom-hour').value;
                 const minute = document.getElementById('custom-minute').value;
                 const period = document.getElementById('custom-period').value;
 
-                if (!hour || !minute) {
-                    alert('Please enter hour and minute');
+                customDate = document.getElementById('custom-date').value;
+
+                if (!customDate || !hour || !minute) {
+                    alert('Please enter the exit date, hour and minute');
                     return;
                 }
 
@@ -852,7 +838,8 @@
             try {
                 const payload = {
                     visitor_id: currentCheckoutVisitorId,
-                    custom_time: customTime
+                    custom_time: customTime,
+                    custom_date: customDate
                 };
 
                 const res = await fetch('/api/checkout_visitor', {
@@ -865,22 +852,14 @@
                 if (data.status === 'success') {
                     closeCheckoutModal();
                     
-                    // Show success message
-                    const card = document.querySelector('#exit .card');
-                    const successDiv = document.createElement('div');
-                    successDiv.style.cssText = 'background:#d1fae5; border-left:4px solid #10b981; padding:15px; border-radius:6px; margin-bottom:15px; color:#065f46; font-weight:600; display:flex; align-items:center; gap:10px;';
-                    successDiv.innerHTML = '<span style="font-size:1.5rem;">✓</span> Checked out successfully';
-                    card.insertBefore(successDiv, card.firstChild);
-                    
-                    setTimeout(() => {
-                        successDiv.style.transition = 'opacity 0.3s';
-                        successDiv.style.opacity = '0';
-                        setTimeout(() => successDiv.remove(), 300);
-                    }, 3000);
-                    
+                    const notice = document.getElementById('checkout-notice');
+                    notice.textContent = 'Checked out.';
+                    notice.hidden = false;
+                    setTimeout(() => { notice.hidden = true; }, 3000);
+
                     loadActiveVisitors(); // Refresh list
                 } else {
-                    alert(`❌ Error: ${data.message}`);
+                    alert(`Error: ${data.message}`);
                 }
             } catch (e) {
                 alert('Network error during checkout');
@@ -889,10 +868,4 @@
 
         loadBookings();
     </script>
-    <div
-        style="position: fixed; bottom: 10px; right: 15px; color: rgba(0, 0, 0, 0.3); font-size: 12px; font-family: sans-serif; font-weight: 600; pointer-events: none; z-index: 9999;">
-        Designed and Developed by Keethapriyan MR and Alan S at HIVE
-    </div>
-</body>
-
-</html>
+{% endblock %}

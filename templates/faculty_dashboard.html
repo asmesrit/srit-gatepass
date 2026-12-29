@@ -1,175 +1,128 @@
-<!DOCTYPE html>
-<html lang="en">
+{% extends "base.html" %}
+{% set nav = [['schedule', 'New Booking'], ['history', 'My Bookings']] %}
+{% block title %}Faculty Portal | SRIT Gate Pass{% endblock %}
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Faculty Portal | SRIT</title>
-    <link rel="icon" href="{{ url_for('static', filename='srit_logo.png') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
+{% block content %}
+<main class="page">
+    <div id="schedule" class="tab-content active">
+        <h1 class="page-title">New Booking</h1>
+        <p class="page-sub">Tell the gate about a visitor before they arrive.</p>
 
-<body>
-    <header class="main-header">
-        <div style="display:flex; align-items:center; gap:10px;">
-            <img src="{{ url_for('static', filename='srit_logo.png') }}" height="40"
-                style="background:white; border-radius:50%; padding:2px;">
-            <div>
-                <h1>Faculty Portal</h1>
-                <p>Welcome, {{ session['name'] }} ({{ session['dept'] }})</p>
-            </div>
-        </div>
-        <a href="/logout" class="logout-btn">Logout</a>
-    </header>
-
-    <div class="container" style="max-width:980px;">
-        <div class="tabs">
-            <button class="tab-btn active" data-tab="schedule" onclick="showTab('schedule')">📅 Schedule Appointment</button>
-            <button class="tab-btn" data-tab="history" onclick="showTab('history')">📋 My Bookings</button>
-        </div>
-
-        <div id="schedule" class="tab-content active">
-            <div class="card">
-                <h2
-                    style="margin-top:0; color:var(--primary); border-bottom:1px solid #e2e8f0; padding-bottom:1rem; margin-bottom:1.5rem;">
-                    📅 Schedule Appointment
-                </h2>
-
-                <form id="bookingForm">
-                    <div style="background:#f8fafc; padding:1.5rem; border-radius:12px; margin-bottom:1.5rem;">
-                        <h4
-                            style="margin:0 0 1rem 0; color:var(--accent); border-bottom: 2px solid #e2e8f0; padding-bottom: 5px;">
-                            1. Visitor Information</h4>
-
-                        <div class="row">
-                            <div>
-                                <label>Mobile Number</label>
-                                <input type="tel" inputmode="numeric" id="v_mobile" placeholder="Search by mobile..." onblur="checkVisitor()"
-                                    required>
-                            </div>
-                            <div>
-                                <label>Full Name</label>
-                                <input type="text" id="v_name" placeholder="Visitor Name" required>
-                            </div>
-                        </div>
-
-                        <div id="status-msg"
-                            style="margin-top:0.5rem; font-size:0.85rem; font-weight:600; min-height:20px;"></div>
-
-                        <div class="row" style="margin-top:1rem;">
-                            <div>
-                                <label>Organization</label>
-                                <input type="text" id="v_company" placeholder="Company / Institution">
-                            </div>
-                            <div>
-                                <label>Vehicle Number</label>
-                                <input type="text" id="v_vehicle" placeholder="TN XX ...">
-                            </div>
-                            <div>
-                                <label>Purpose</label>
-                                <select id="v_purpose">
-                                    <option value="Official Visit">Official Visit</option>
-                                    <option value="Meeting">Meeting</option>
-                                    <option value="Inspection">Inspection</option>
-                                    <option value="Guest Lecture">Guest Lecture</option>
-                                    <option value="Personal">Personal</option>
-                                    <option value="Others">Others</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div style="background:#f8fafc; padding:1.5rem; border-radius:12px;">
-                        <h4
-                            style="margin:0 0 1rem 0; color:var(--accent); border-bottom: 2px solid #e2e8f0; padding-bottom: 5px;">
-                            2. Meeting Details</h4>
-                        <div class="row">
-                            <div>
-                                <label>Host Name</label>
-                                <input type="text" id="host_name" value="{{ session['name'] }}" readonly
-                                    style="background-color: #e9ecef; cursor: not-allowed;">
-                            </div>
-                            <div>
-                                <label>Department</label>
-                                <input type="text" id="host_dept" value="{{ session['dept'] }}" readonly
-                                    style="background-color: #e9ecef; cursor: not-allowed; color: #555; font-weight: 600;">
-                            </div>
-                        </div>
-                    </div>
-
-                    <button type="button" id="bookSubmitBtn" class="action-btn" onclick="submitBooking()"
-                        style="margin-top:1.5rem; width:100%;">✅ Confirm Appointment</button>
-                    <p id="msg" style="text-align:center; margin-top:1rem; font-weight:600;"></p>
-                </form>
-            </div>
-        </div>
-
-        <div id="history" class="tab-content">
-            <div class="stat-grid" style="margin-bottom:1.5rem;">
-                <div class="stat-card" style="border-left-color: var(--warning);">
-                    <h3>Pending</h3>
-                    <p id="stat-pending" style="color: var(--warning);">0</p>
+        <form id="bookingForm" class="card">
+            <h2 class="section-title">Visitor</h2>
+            <div class="fields">
+                <div class="field">
+                    <label for="v_mobile">Mobile Number</label>
+                    <input type="tel" inputmode="numeric" id="v_mobile" placeholder="10 digits" onblur="checkVisitor()" required>
                 </div>
-                <div class="stat-card" style="border-left-color: var(--success);">
-                    <h3>Arrived</h3>
-                    <p id="stat-arrived" style="color: var(--success);">0</p>
-                </div>
-                <div class="stat-card" style="border-left-color: var(--accent);">
-                    <h3>Total Booked</h3>
-                    <p id="stat-total" style="color: var(--accent);">0</p>
+                <div class="field">
+                    <label for="v_name">Full Name</label>
+                    <input type="text" id="v_name" required>
                 </div>
             </div>
-
-            <div class="card">
-                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:1.25rem;">
-                    <h2 style="margin:0; color:var(--primary);">📋 My Visitor Bookings</h2>
-                    <button type="button" onclick="loadMyBookings()" class="btn-sm action-btn"
-                        style="width:auto; margin:0; padding:8px 16px;">🔄 Refresh</button>
+            <div id="status-msg" class="form-note"></div>
+            <div class="fields">
+                <div class="field">
+                    <label for="v_date">Visit Date</label>
+                    <input type="date" id="v_date" value="{{ first_date }}" min="{{ first_date }}" max="{{ last_date }}" required>
+                    <span class="sub">Closes at {{ closing_time }} that day if the visitor hasn't come.</span>
                 </div>
-
-                <div class="filter-bar">
-                    <input type="text" id="history-search" placeholder="Search by visitor name or mobile..."
-                        oninput="renderBookingsTable()">
-                    <select id="history-status-filter" onchange="renderBookingsTable()" style="max-width:190px;">
-                        <option value="all">All Statuses</option>
-                        <option value="pending">Pending</option>
-                        <option value="arrived">Arrived</option>
-                        <option value="cancelled">Cancelled</option>
+                <div class="field">
+                    <label for="v_company">Organization</label>
+                    <input type="text" id="v_company" placeholder="Company or institution">
+                </div>
+                <div class="field">
+                    <label for="v_vehicle">Vehicle Number</label>
+                    <input type="text" id="v_vehicle" placeholder="TN XX ...">
+                </div>
+                <div class="field">
+                    <label for="v_purpose">Purpose</label>
+                    <select id="v_purpose">
+                        {% for p in purposes %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
                     </select>
                 </div>
+            </div>
 
-                <div class="table-container">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Booked On</th>
-                                <th>Visitor</th>
-                                <th>Organization / Vehicle</th>
-                                <th>Purpose</th>
-                                <th>Status</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="faculty-bookings-body">
-                            <tr>
-                                <td colspan="6" style="text-align:center; padding:1.5rem;">Open this tab to load bookings.</td>
-                            </tr>
-                        </tbody>
-                    </table>
+            <hr class="divider">
+
+            <h2 class="section-title">Meeting</h2>
+            <div class="fields">
+                <div class="field">
+                    <label for="host_name">Host Name</label>
+                    <input type="text" id="host_name" value="{{ session['name'] }}" readonly>
+                </div>
+                <div class="field">
+                    <label for="host_dept">Department</label>
+                    <input type="text" id="host_dept" value="{{ session['dept'] }}" readonly>
                 </div>
             </div>
-        </div>
+
+            <button type="button" id="bookSubmitBtn" class="btn block" onclick="submitBooking()">Confirm Booking</button>
+            <p id="msg" class="save-status" role="status"></p>
+        </form>
     </div>
 
+    <div id="history" class="tab-content">
+        <h1 class="page-title">My Bookings</h1>
+        <p class="page-sub">Visitors you have booked, and whether they have arrived.</p>
+
+        <div class="stats">
+            <div class="stat">
+                <p class="stat-label">Pending</p>
+                <p class="stat-value" id="stat-pending">0</p>
+            </div>
+            <div class="stat">
+                <p class="stat-label">Arrived</p>
+                <p class="stat-value" id="stat-arrived">0</p>
+            </div>
+            <div class="stat">
+                <p class="stat-label">Total Booked</p>
+                <p class="stat-value" id="stat-total">0</p>
+            </div>
+        </div>
+
+        <div class="filters">
+            <input type="text" id="history-search" placeholder="Search name or mobile" aria-label="Search bookings"
+                oninput="renderBookingsTable()">
+            <select id="history-status-filter" aria-label="Status" onchange="renderBookingsTable()">
+                <option value="all">All Statuses</option>
+                <option value="pending">Pending</option>
+                <option value="arrived">Arrived</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="closed">Not Used</option>
+            </select>
+            <button type="button" onclick="loadMyBookings()" class="btn outline">Refresh</button>
+        </div>
+
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Visit Date</th>
+                        <th>Visitor</th>
+                        <th>Organization / Vehicle</th>
+                        <th>Purpose</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="faculty-bookings-body">
+                    <tr>
+                        <td colspan="6" class="empty">Open this tab to load bookings.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
     <script>
         let myBookingsCache = [];
 
         function showTab(id) {
-            document.querySelectorAll('.tab-content').forEach(d => d.classList.remove('active'));
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            document.getElementById(id).classList.add('active');
-            const activeBtn = document.querySelector(`.tab-btn[data-tab="${id}"]`);
-            if (activeBtn) activeBtn.classList.add('active');
+            activateTab(id);
             if (id === 'history') loadMyBookings();
         }
 
@@ -183,7 +136,7 @@
                 return;
             }
 
-            msg.innerText = "🔍 Checking Database...";
+            msg.innerText = "Checking...";
             msg.style.color = "var(--text-light)";
 
             try {
@@ -197,16 +150,16 @@
                     if (data.vehicle && data.vehicle !== '-') {
                         document.getElementById('v_vehicle').value = data.vehicle;
                     }
-                    msg.innerHTML = "✨ Visitor Found! Details Auto-filled.";
+                    msg.innerHTML = "Returning visitor. Details filled in.";
                     msg.style.color = "var(--success)";
                 } else {
-                    msg.innerHTML = "📝 New Visitor";
+                    msg.innerHTML = "New visitor";
                     msg.style.color = "var(--primary)";
                 }
             } catch (e) {
                 console.error(e);
-                msg.innerText = "⚠️ Network Error checking visitor";
-                msg.style.color = "red";
+                msg.innerText = "Network Error checking visitor";
+                msg.style.color = "var(--danger)";
             }
         }
 
@@ -218,8 +171,8 @@
             const name = document.getElementById('v_name').value.trim();
             const mobile = document.getElementById('v_mobile').value.trim();
 
-            if (!name || !mobile || mobile.length !== 10) {
-                alert("Please provide valid Name and 10-digit Mobile Number");
+            if (!name || !/^\d{10}$/.test(mobile) || !document.getElementById('v_date').value) {
+                alert("Please enter the name, a 10-digit mobile number and the visit date.");
                 return;
             }
 
@@ -232,7 +185,7 @@
                 company: document.getElementById('v_company').value.trim(),
                 vehicle: document.getElementById('v_vehicle').value.trim(),
                 purpose: document.getElementById('v_purpose').value,
-                to_meet: document.getElementById('host_name').value
+                visit_date: document.getElementById('v_date').value
             };
 
             try {
@@ -244,13 +197,13 @@
                 const result = await res.json();
 
                 if (res.ok && result.status === 'success') {
-                    msg.innerText = "✅ Appointment Scheduled Successfully!";
+                    msg.innerText = "Booking saved.";
                     msg.style.color = "var(--success)";
                     document.getElementById('bookingForm').reset();
                     document.getElementById('status-msg').innerText = "";
 
                     setTimeout(() => {
-                        btn.innerText = "✅ Confirm Appointment";
+                        btn.innerText = "Confirm Booking";
                         btn.disabled = false;
                         msg.innerText = "";
                     }, 3000);
@@ -259,22 +212,22 @@
                         window.location.href = '/';
                         return;
                     }
-                    msg.innerText = "❌ Error: " + (result.message || "Could not schedule appointment.");
+                    msg.innerText = "Error: " + (result.message || "Could not schedule appointment.");
                     msg.style.color = "var(--danger)";
-                    btn.innerText = "✅ Confirm Appointment";
+                    btn.innerText = "Confirm Booking";
                     btn.disabled = false;
                 }
             } catch (e) {
-                msg.innerText = "⚠️ Network Error";
-                msg.style.color = "red";
-                btn.innerText = "✅ Confirm Appointment";
+                msg.innerText = "Network Error";
+                msg.style.color = "var(--danger)";
+                btn.innerText = "Confirm Booking";
                 btn.disabled = false;
             }
         }
 
         async function loadMyBookings() {
             const tbody = document.getElementById('faculty-bookings-body');
-            tbody.innerHTML = "<tr><td colspan='6' style='text-align:center; padding:1.5rem;'>Loading bookings...</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='6' class='empty'>Loading bookings...</td></tr>";
 
             try {
                 const res = await fetch('/api/faculty/bookings');
@@ -298,8 +251,7 @@
                 const row = document.createElement('tr');
                 const cell = document.createElement('td');
                 cell.colSpan = 6;
-                cell.style.textAlign = 'center';
-                cell.style.color = 'var(--danger)';
+                cell.className = 'empty error';
                 cell.textContent = err.message || 'Could not load bookings.';
                 row.appendChild(cell);
                 tbody.appendChild(row);
@@ -323,7 +275,7 @@
 
             tbody.innerHTML = "";
             if (filtered.length === 0) {
-                tbody.innerHTML = "<tr><td colspan='6' style='text-align:center; padding:1.5rem; color:var(--text-light);'>No bookings match your filter.</td></tr>";
+                tbody.innerHTML = "<tr><td colspan='6' class='empty'>No bookings match your filter.</td></tr>";
                 return;
             }
 
@@ -331,10 +283,10 @@
                 const tr = document.createElement('tr');
 
                 const dateTd = document.createElement('td');
-                dateTd.textContent = b.date || '—';
+                dateTd.textContent = b.visit_date || '—';
                 const timeSpan = document.createElement('span');
-                timeSpan.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
-                timeSpan.textContent = b.time || '';
+                timeSpan.className = 'sub';
+                timeSpan.textContent = b.booked_on ? `Booked ${b.booked_on}` : '';
                 dateTd.appendChild(timeSpan);
                 tr.appendChild(dateTd);
 
@@ -343,7 +295,7 @@
                 nameStrong.textContent = b.visitor_name || '';
                 visitorTd.appendChild(nameStrong);
                 const mobileSpan = document.createElement('span');
-                mobileSpan.style.cssText = 'display:block; font-size:0.82rem; color:var(--text-light);';
+                mobileSpan.className = 'sub';
                 mobileSpan.textContent = b.visitor_mobile || '';
                 visitorTd.appendChild(mobileSpan);
                 tr.appendChild(visitorTd);
@@ -351,7 +303,7 @@
                 const orgTd = document.createElement('td');
                 orgTd.textContent = b.company || '-';
                 const vehSpan = document.createElement('span');
-                vehSpan.style.cssText = 'display:block; font-size:0.8rem; color:var(--text-light);';
+                vehSpan.className = 'sub';
                 vehSpan.textContent = b.vehicle_number && b.vehicle_number !== '-' ? `Vehicle: ${b.vehicle_number}` : '';
                 orgTd.appendChild(vehSpan);
                 tr.appendChild(orgTd);
@@ -365,30 +317,28 @@
                 const statusLower = (b.status || '').toLowerCase();
                 badge.className = 'badge ' + (
                     statusLower === 'arrived' ? 'badge-green' :
-                    statusLower === 'cancelled' ? 'badge-red' : 'badge-yellow'
+                    statusLower === 'cancelled' || statusLower === 'closed' ? 'badge-red' : 'badge-yellow'
                 );
-                badge.textContent = b.status || 'Pending';
+                badge.textContent = statusLower === 'closed' ? 'Not Used' : (b.status || 'Pending');
                 statusTd.appendChild(badge);
                 tr.appendChild(statusTd);
 
                 const actionTd = document.createElement('td');
                 const btnGroup = document.createElement('div');
-                btnGroup.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
+                btnGroup.className = 'btn-row';
 
                 const bookAgainBtn = document.createElement('button');
                 bookAgainBtn.type = 'button';
-                bookAgainBtn.className = 'btn-sm action-btn';
-                bookAgainBtn.style.cssText = 'width:auto; margin:0; padding:5px 10px;';
-                bookAgainBtn.textContent = '↻ Book Again';
+                bookAgainBtn.className = 'btn outline small';
+                bookAgainBtn.textContent = 'Book Again';
                 bookAgainBtn.addEventListener('click', () => cloneBookingToForm(b));
                 btnGroup.appendChild(bookAgainBtn);
 
                 if (statusLower === 'pending') {
                     const cancelBtn = document.createElement('button');
                     cancelBtn.type = 'button';
-                    cancelBtn.className = 'btn-sm action-btn red';
-                    cancelBtn.style.cssText = 'width:auto; margin:0; padding:5px 10px;';
-                    cancelBtn.textContent = '✖ Cancel';
+                    cancelBtn.className = 'btn danger small';
+                    cancelBtn.textContent = 'Cancel';
                     cancelBtn.addEventListener('click', () => cancelMyBooking(b.id, b.visitor_name));
                     btnGroup.appendChild(cancelBtn);
                 }
@@ -410,8 +360,8 @@
             purposeSelect.value = matchingOption ? booking.purpose : 'Others';
 
             const statusMsg = document.getElementById('status-msg');
-            statusMsg.innerText = '↻ Pre-filled from past booking. Review and confirm.';
-            statusMsg.style.color = 'var(--accent)';
+            statusMsg.innerText = 'Pre-filled from past booking. Review and confirm.';
+            statusMsg.style.color = 'var(--primary)';
             document.getElementById('msg').innerText = '';
         }
 
@@ -434,11 +384,4 @@
             }
         }
     </script>
-
-    <div
-        style="position: fixed; bottom: 10px; right: 15px; color: rgba(0, 0, 0, 0.3); font-size: 12px; font-family: sans-serif; font-weight: 600; pointer-events: none; z-index: 9999;">
-        Designed and Developed by Keethapriyan MR and Alan S at HIVE
-    </div>
-</body>
-
-</html>
+{% endblock %}

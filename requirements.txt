@@ -2,5 +2,3 @@ Flask
 python-dotenv
 pytz
 firebase-admin
-gspread
-google-api-python-client

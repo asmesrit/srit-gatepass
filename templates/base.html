@@ -1,0 +1,108 @@
+{# Shared page frame. Matches the Outpass app's header, user menu, phone menu and footer.
+   Each dashboard sets `nav` (a list of [tab id, label]); the first entry is the opening tab. #}
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}SRIT Gate Pass{% endblock %}</title>
+    <meta name="theme-color" content="#0f5c42">
+    <link rel="icon" href="{{ url_for('static', filename='logos/srit.png') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    {% if nav %}
+    {% set words = (session['name'] or '?').split() %}
+    {% set initials = (words[0][0] ~ words[-1][0] if words|length > 1 else (session['name'] or '?')[:2])|upper %}
+    <header class="site-header">
+        <div class="gold-line"></div>
+        <div class="header-row">
+            <a class="brand" href="/dashboard">
+                <span class="brand-logo"><img src="{{ url_for('static', filename='logos/srit.png') }}" alt="SRIT"></span>
+                <span class="brand-text">
+                    <span class="brand-name">SRIT Gate Pass</span>
+                    <span class="brand-sub">Visitor Pass System</span>
+                </span>
+            </a>
+            <nav class="header-nav" aria-label="Main">
+                {% for id, label in nav %}
+                <button type="button" class="tab-btn{{ ' active' if loop.first }}" data-tab="{{ id }}" onclick="showTab('{{ id }}')">{{ label }}</button>
+                {% endfor %}
+            </nav>
+            <div class="user-menu" id="user-menu">
+                <button type="button" class="user-button" aria-haspopup="menu" aria-expanded="false" aria-controls="user-dropdown">
+                    <span class="avatar">{{ initials }}</span>
+                    <span class="user-text">
+                        <span class="user-name">{{ session['name'] }}</span>
+                        <span class="user-role">{{ session['role'] }}</span>
+                    </span>
+                </button>
+                <div class="dropdown" id="user-dropdown" role="menu" hidden>
+                    <div class="dropdown-head">
+                        <p class="dropdown-name">{{ session['name'] }}</p>
+                        <p class="dropdown-email">{{ session['user'] }}</p>
+                    </div>
+                    <a href="{{ portal_url }}" role="menuitem">All Apps</a>
+                    <a href="/logout" role="menuitem" class="logout">Log Out</a>
+                </div>
+            </div>
+            <button type="button" class="menu-button" aria-label="Open menu">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                    <path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <div class="drawer" id="drawer" hidden>
+        <div class="drawer-shade"></div>
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
+            <div class="drawer-head">
+                <div>
+                    <p class="dropdown-name">{{ session['name'] }}</p>
+                    <p class="dropdown-email">{{ session['user'] }}</p>
+                </div>
+                <button type="button" class="drawer-close" aria-label="Close menu">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                </button>
+            </div>
+            <nav aria-label="Main">
+                {% for id, label in nav %}
+                <button type="button" class="tab-btn{{ ' active' if loop.first }}" data-tab="{{ id }}" onclick="showTab('{{ id }}')">{{ label }}</button>
+                {% endfor %}
+                <hr>
+                <a href="{{ portal_url }}">All Apps</a>
+                <a href="/logout" class="logout">Log Out</a>
+            </nav>
+        </div>
+    </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+
+    <footer class="site-footer">
+        <div class="footer-row">
+            <div class="footer-group">
+                <img src="{{ url_for('static', filename='logos/snr.png') }}" alt="SNR Sons Trust" height="32">
+                <p>Sri Ramakrishna Institute of Technology is an <strong>SNR Sons Trust</strong> institution.</p>
+            </div>
+            <div class="footer-group">
+                <p>Designed &amp; developed by Keethapriyan MR and Alan S at</p>
+                <img src="{{ url_for('static', filename='logos/hive.png') }}" alt="HIVE" height="20">
+            </div>
+        </div>
+    </footer>
+
+    {% block after %}{% endblock %}
+    {% if nav %}<script src="{{ url_for('static', filename='shell.js') }}"></script>{% endif %}
+    {% block scripts %}{% endblock %}
+</body>
+
+</html>
